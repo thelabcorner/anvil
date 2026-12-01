@@ -70,7 +70,7 @@ jobs:
           path: lock
           persist-credentials: false
       - name: Verify source identities and dependencies
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           set -euo pipefail
           test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
