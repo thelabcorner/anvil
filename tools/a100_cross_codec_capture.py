@@ -166,9 +166,9 @@ def _verify_completion(args: argparse.Namespace, verified: list[dict[str, Any]],
                        expected: dict[str, str]) -> dict:
     """Check coverage and identity only; never recompute or replace statistics."""
     summary = json.loads(args.summary.read_text(encoding="utf-8"))
-    for key, expected in (("reps", args.reps), ("warmups", args.warmups),
+    for key, frozen_value in (("reps", args.reps), ("warmups", args.warmups),
                           ("seed", args.seed), ("bootstrap_samples", args.bootstrap)):
-        if summary.get(key) != expected:
+        if summary.get(key) != frozen_value:
             raise RuntimeError(f"frozen summary coverage/identity mismatch: {key}")
     pairs = summary.get("pairs")
     if not isinstance(pairs, list) or len(pairs) != args.reps:
@@ -194,12 +194,12 @@ def _verify_completion(args: argparse.Namespace, verified: list[dict[str, Any]],
     if len(rows) != len(verified):
         raise RuntimeError("original raw CSV has incomplete coverage")
     for row, record in zip(rows, verified):
-        expected = {"pair": str(record["pair"]), "position": str(record["position"]),
+        expected_row = {"pair": str(record["pair"]), "position": str(record["position"]),
                     "order": record["order"], "arm": record["arm"],
                     "seconds": f"{record['seconds']:.9f}",
                     "observed_bytes": str(record["observation"]["bytes"]),
                     "observed_sha256": record["observation"]["sha256"]}
-        if row != expected:
+        if row != expected_row:
             raise RuntimeError("original raw CSV differs from verified capture")
     return summary
 
