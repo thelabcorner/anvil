@@ -1,0 +1,70 @@
+name: ANVIL A130 — independent native C footprint audit
+run-name: A130 native footprint audit — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a130-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        file: [mr, x-ray]
+    env:
+      FILE: ${{ matrix.file }}
+      OUT: ${{ github.workspace }}/evidence
+      CAMPAIGN: 989da32f68b91766d7c05d5d9a3ed69b5630c659
+      LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
+    steps:
+      - name: Initialize audit evidence
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "file=$FILE" "campaign=$CAMPAIGN" "lock=$LOCK" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: 989da32f68b91766d7c05d5d9a3ed69b5630c659
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Verify immutable audit sources
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C lock rev-parse HEAD)" = "$LOCK"
+          cp campaign/docs/A130-NATIVE-FOOTPRINT-ARCHIVE-AUDIT.md "$OUT/"
+          cp lock/tests/reference-locks/a98-high-ratio-v1.json "$OUT/reference-lock.json"
+          sha256sum campaign/tools/a130_native_footprint_archive_audit.py "$OUT/reference-lock.json" > "$OUT/sources.txt"
+          readelf --version > "$OUT/readelf-version.txt"
+      - name: Reconcile actual ELF bytes and retained native receipts
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -u campaign/tools/a130_native_footprint_archive_audit.py --file "$FILE" --lock "$OUT/reference-lock.json" --out "$OUT" 2>&1 | tee "$OUT/audit.log"
+      - name: Preserve complete or failed audit evidence
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a130-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
