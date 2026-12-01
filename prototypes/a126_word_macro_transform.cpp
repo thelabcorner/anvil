@@ -195,6 +195,7 @@ static WordBlock126 transform126(const Bytes& d){
     return res;
 }
 static Bytes restore126(const Bytes& coded,const Bytes& dict,size_t n){
+    need(!dict.empty(),"empty dictionary stream");
     const uint8_t* p=dict.data();const uint8_t* e=p+dict.size();
     auto count=get_uvar(p,e);need(count<=MAX_WORDS126,"dictionary count");
     std::vector<Bytes> words;
