@@ -1,0 +1,21 @@
+# A93 — full-file causal scouts (frozen 2026-12-01)
+
+## Basis and limits
+
+A70 run 46590599674 reported valid 3.41% and 4.84% decode-time reductions on canonical dickens/mr, neutral Mozilla control, exact historical old-wire replay, and slight one-shot decode RSS increases. Not all-axis dominance. A92 run 46591071860 returned a large exact-winner encoder oracle on 1 MiB discovery prefixes (candidate/auto time ratios 0.09876246592784789 and 0.07022162936593912), not a deployable selector. A92 inclusive instruction attribution identifies AdaptiveDecModel::decode at 63.21%/61.00% of instructions, not wall-clock shares. Existing context/line variants earned no byte savings on screened Mozilla/NCI prefixes; do not reburn them. A90 scalar compiled proof completed 65824 quotients and 5000 CDF pairs without error.
+
+## Frozen source and scope
+
+Baseline 2c5eeb9e570b1e1162cbff98d29e0a978edeca92. Arithmetic candidate cf014e4e9f4e649b5636630f4030d65ed6851e3f (only two arithmetic interval endpoint sites and shared helper in src/anvil.cpp; no wire, corpus, compiler, library or decoder-visible mode change; retains original divisions without unsigned-128 support). A70 capture support 407d84502471cf02c524862b6850f85900ffcfad. Driver f0f9402a0a953142b1d723e242430cbab9b7984d. Canonical full Silesia files, existing pinned size/MD5 and measured SHA256. These are discovery/validation strata, NOT independent heldouts or evidence of generalization. Do not treat one-shot RSS as a resource noninferiority guarantee.
+
+## Arithmetic causal experiment (two independent jobs)
+
+Files: dickens and mr. Both binaries built on the same hosted runner, Clang18 Release, same flags, single CPU for actual measurements. Forced direct BWT, cap 8 MiB, aux on. Candidate must produce byte-identical complete wire; verify all four old/new encode/decode combinations and a scoped outer-frame truncation refusal. Then compare paired encode and decode separately on identical inputs/output hashes, nine repetitions and pre/post A/A nulls via the frozen A70 journaled capture. Report raw ratios/intervals and null validity. A valid CI upper bound below 0.98 is the practical speed signal; all other axes remain unproven even on success. Report full CLI binary bytes and one-shot RSS explicitly as diagnostics. Falsify on mismatch, invalid nulls, or no useful gain; no automatic merge or promotion. No claim of actual native arithmetic-stage time share.
+
+## Deterministic routing falsifier (eight independent jobs)
+
+Files: dickens, mr, mozilla, nci, osdb, xml, x-ray, samba. Existing exact auto direct ratio cap-8 is the baseline. No filenames, labels, historical route knowledge, tuning, or corpus-specific parameters enter the selector. Three contiguous 65536-byte samples start at offsets 0, floor((size-65536)/2), size-65536. Compress each independently with each forced backend, same cap-8/aux/direct flags. Vote for a backend only when its complete sample wire is at least 2% smaller than the other (integer comparisons, ties abstain); unanimity chooses that backend for the whole file, otherwise fall back to auto. Run actual chosen full-file compression, charge all six sample encodes and selection overhead, roundtrip both streams, and compare complete bytes/SHA. Report each failure and abstention, no hiding a wrong choice. One-shot timing only: evidence of feasibility and false-positive rate, NOT paired speed or a safe byte-optimal selector. A single worse complete wire disproves exact auto preservation by this heuristic. No claim of strict dominance even if all discovery files match; no deployment or tuning on holdouts.
+
+## Operational limits
+
+Manual-only public-repository standard ubuntu-24.04 GitHub-hosted jobs, fail-fast false, at most ten independent 25-minute jobs, absolute 20-minute experimental cutoff with evidence-upload reserve. No workstation computation or local tests, no paid/larger runners, no merge of existing drafts. Preserve partial/failed raw evidence. No external reference dominance claim; a later independent reference-lock campaign must compare full bytes, paired encode/decode, repeated memory, charged decoder footprint, compatibility, access and safety against each frozen mainstream operating point. Advance only decision-changing signals.
