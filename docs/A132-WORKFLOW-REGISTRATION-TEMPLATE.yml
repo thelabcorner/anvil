@@ -1,0 +1,76 @@
+name: ANVIL A132 — dynamic two-way archive audit
+run-name: A132 dynamic audit — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a132-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        key: [mr-dynamic-1, mr-dynamic-2, x-ray-dynamic-1, x-ray-dynamic-2]
+    env:
+      KEY: ${{ matrix.key }}
+      OUT: ${{ github.workspace }}/evidence
+      CAMPAIGN: b4cdae3cdc5f5451fcab99186a48dda0cb5ceb11
+      AUDITOR: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
+      LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
+    steps:
+      - name: Initialize audit evidence
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "key=$KEY" "campaign=$CAMPAIGN" "auditor=$AUDITOR" "lock=$LOCK" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: b4cdae3cdc5f5451fcab99186a48dda0cb5ceb11
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
+          path: auditor
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Verify immutable inputs
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C auditor rev-parse HEAD)" = "$AUDITOR"
+          test "$(git -C lock rev-parse HEAD)" = "$LOCK"
+          cp campaign/docs/A132-NATIVE-DYNAMIC-ARCHIVE-AUDIT.md "$OUT/"
+          cp lock/tests/reference-locks/a98-high-ratio-v1.json "$OUT/reference-lock.json"
+          sha256sum campaign/tools/a132_native_dynamic_archive_audit.py auditor/tools/a104_cross_codec_archive_audit.py "$OUT/reference-lock.json" > "$OUT/sources.txt"
+          readelf --version > "$OUT/readelf-version.txt"
+      - name: Reconcile dynamic archive evidence
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -u campaign/tools/a132_native_dynamic_archive_audit.py --key "$KEY" --auditor auditor --lock "$OUT/reference-lock.json" --out "$OUT" 2>&1 | tee "$OUT/audit.log"
+      - name: Preserve completed and partial evidence
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a132-${{ matrix.key }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
