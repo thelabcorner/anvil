@@ -1,0 +1,166 @@
+name: ANVIL A99 — renormalization replication and resource evidence
+run-name: A99 replication — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+        description: Unique manual replication label
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a99-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.limit }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {lane: native, file: dickens, backend: bwt, limit: 30}
+          - {lane: native, file: mr, backend: bwt, limit: 30}
+          - {lane: native, file: osdb, backend: bwt, limit: 30}
+          - {lane: native, file: x-ray, backend: bwt, limit: 30}
+          - {lane: native, file: xml, backend: brotli, limit: 30}
+          - {lane: audit, file: a97, backend: none, limit: 12}
+    env:
+      LANE: ${{ matrix.lane }}
+      FILE: ${{ matrix.file }}
+      BACKEND: ${{ matrix.backend }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      CANDIDATE: 3135739b7d92653f6c64ac83c0200c8e83248a47
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      CAMPAIGN: 1e2c2cc86a56259cf3ba1ff666f8b91ad6348d27
+      AUDITOR: e7b5b1f6302def5cfea7a0b6c0d9d1c718fa5658
+    steps:
+      - name: Initialize evidence budget
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          date +%s > "$OUT/start.epoch"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "job=$GITHUB_JOB" "workflow=$GITHUB_SHA" "lane=$LANE" "file=$FILE" "backend=$BACKEND" "base=$BASE" "candidate=$CANDIDATE" "support=$SUPPORT" "campaign=$CAMPAIGN" "auditor=$AUDITOR" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e2c2cc86a56259cf3ba1ff666f8b91ad6348d27
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'audit'
+        with:
+          ref: e7b5b1f6302def5cfea7a0b6c0d9d1c718fa5658
+          path: auditor
+          persist-credentials: false
+      - name: Independent A97 archive audit
+        if: matrix.lane == 'audit'
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C auditor rev-parse HEAD)" = "$AUDITOR"
+          sha256sum campaign/tools/a99_a97_archive_audit.py auditor/tools/a94_independent_evidence_audit.py > "$OUT/sources.txt"
+          python3 -u campaign/tools/a99_a97_archive_audit.py --audit-source auditor --out "$OUT" 2>&1 | tee "$OUT/audit.log"
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'native'
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'native'
+        with:
+          ref: 3135739b7d92653f6c64ac83c0200c8e83248a47
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'native'
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - name: Verify isolated frozen sources and dependencies
+        if: matrix.lane == 'native'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+          test "$(git -C candidate rev-parse HEAD:src/anvil.cpp)" = 02d920ad53413dabe6abc64f822255a08239ae0d
+          git -C candidate fetch --no-tags --depth=1 ../baseline "$BASE"
+          test "$(git -C candidate rev-parse FETCH_HEAD)" = "$BASE"
+          test "$(git -C candidate diff --name-only "$BASE" "$CANDIDATE")" = "src/anvil.cpp"
+          git -C candidate diff "$BASE" "$CANDIDATE" > "$OUT/source.diff"
+          for f in CMakeLists.txt tools/gha_fetch_corpus.py tools/paired_bench.py; do cmp "baseline/$f" "support/$f"; cmp "baseline/$f" "candidate/$f"; done
+          echo '9a42bf80f6a35bbec61f191a40daf416652e1ee9c35fd7461c5de13755209b08  support/tools/paired_bench.py' | sha256sum -c -
+          cp campaign/docs/A99-RENORM-REPLICATION-PREREG.md "$OUT/"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build libbrotli-dev libzstd-dev time util-linux binutils
+          { uname -a; lscpu; clang++-18 --version; python3 --version; dpkg-query -W libbrotli-dev libzstd-dev; } > "$OUT/environment.txt"
+          sha256sum baseline/src/anvil.cpp candidate/src/anvil.cpp campaign/tools/a99_renorm_replication.py support/tools/paired_bench.py support/tools/a70_paired_capture.py > "$OUT/sources.txt"
+      - name: Build and record exact executable and linked-library closure
+        if: matrix.lane == 'native'
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          build() {
+            cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DANVIL_BUILD_NATIVE_BENCH=OFF
+            cmake --build "$2" --parallel 4 --target anvil
+          }
+          build baseline old-build
+          build candidate new-build
+          cp old-build/compile_commands.json "$OUT/old-compile-commands.json"
+          cp new-build/compile_commands.json "$OUT/new-compile-commands.json"
+          for arm in old new; do
+            ldd "$arm-build/anvil" > "$OUT/$arm-ldd.txt"
+            readelf -d "$arm-build/anvil" > "$OUT/$arm-dynamic.txt"
+          done
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          out=Path(os.environ["OUT"])
+          def record(p):
+              p=p.resolve(strict=True)
+              with p.open("rb") as f: h=hashlib.file_digest(f,"sha256").hexdigest()
+              return {"path":str(p),"bytes":p.stat().st_size,"sha256":h}
+          result={"scope":"full CLI and observed linked ELF closure; not decoder-only distribution","arms":{}}
+          for arm in ("old","new"):
+              executable=record(Path(arm+"-build/anvil"))
+              paths=set()
+              for line in (out/(arm+"-ldd.txt")).read_text().splitlines():
+                  line=line.strip()
+                  if not line or line.startswith("linux-vdso.so."):continue
+                  if "not found" in line:raise RuntimeError("missing dependency "+line)
+                  item=line.split("=>",1)[-1].strip().split()[0]
+                  if not item.startswith("/"):raise RuntimeError("unrecognized dependency "+line)
+                  paths.add(Path(item).resolve(strict=True))
+              deps=[record(p) for p in sorted(paths)]
+              result["arms"][arm]={"executable":executable,"dependencies":deps,"total_bytes":executable["bytes"]+sum(d["bytes"] for d in deps)}
+          (out/"linked-closure.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - name: Independent full-file paired replication and repeated RSS
+        if: matrix.lane == 'native'
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 1500 - $(date +%s) ))
+          test "$remaining" -gt 0
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a99_renorm_replication.py --backend "$BACKEND" --file "$FILE" --old old-build/anvil --new new-build/anvil --support support --out "$OUT" 2>&1 | tee "$OUT/replication.log"
+      - name: Preserve complete and partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a99-${{ matrix.lane }}-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
