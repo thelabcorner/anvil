@@ -78,6 +78,11 @@ jobs:
           test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
           test "$(git -C driver rev-parse HEAD)" = "$DRIVER"
           test "$(git -C candidate rev-parse HEAD:src/anvil.cpp)" = "$EXPECTED_BLOB"
+          # Checkout is shallow. Import the independently pinned base object
+          # from the sibling checkout, without network credentials or ref drift.
+          git -C candidate fetch --no-tags --depth=1 ../baseline "$BASE"
+          test "$(git -C candidate rev-parse FETCH_HEAD)" = "$BASE"
+          git -C candidate cat-file -e "$BASE^{tree}"
           test "$(git -C candidate diff --name-only "$BASE" "$CANDIDATE")" = "src/anvil.cpp"
           git -C candidate diff "$BASE" "$CANDIDATE" > "$OUT/source.diff"
           for f in CMakeLists.txt tools/gha_fetch_corpus.py tools/paired_bench.py; do cmp "baseline/$f" "support/$f"; cmp "baseline/$f" "candidate/$f"; done
