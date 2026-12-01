@@ -1,0 +1,126 @@
+name: ANVIL A97 — exact decode kernel scouts
+run-name: A97 exact kernels — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Unique manual experiment label
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: anvil-a97-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  scout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {lane: cdf, file: dickens, ref: b791a9b66e397bb4f1a77a2bc3561eba1371c4d3, blob: b997146851c26d484200b40fd70abafc05bbe388, define: A97_TEST_CDF}
+          - {lane: cdf, file: mr, ref: b791a9b66e397bb4f1a77a2bc3561eba1371c4d3, blob: b997146851c26d484200b40fd70abafc05bbe388, define: A97_TEST_CDF}
+          - {lane: renorm, file: dickens, ref: 3135739b7d92653f6c64ac83c0200c8e83248a47, blob: 02d920ad53413dabe6abc64f822255a08239ae0d, define: A97_TEST_RENORM}
+          - {lane: renorm, file: mr, ref: 3135739b7d92653f6c64ac83c0200c8e83248a47, blob: 02d920ad53413dabe6abc64f822255a08239ae0d, define: A97_TEST_RENORM}
+    env:
+      LANE: ${{ matrix.lane }}
+      FILE: ${{ matrix.file }}
+      CANDIDATE: ${{ matrix.ref }}
+      EXPECTED_BLOB: ${{ matrix.blob }}
+      TEST_DEFINE: ${{ matrix.define }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      DRIVER: f0f9402a0a953142b1d723e242430cbab9b7984d
+      CAMPAIGN: 3867ec1f1f1bf517532018a59287508be801d997
+    steps:
+      - name: Initialize experiment and provenance
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          date +%s > "$OUT/start.epoch"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "lane=$LANE" "file=$FILE" "base=$BASE" "candidate=$CANDIDATE" "support=$SUPPORT" "driver=$DRIVER" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: 3867ec1f1f1bf517532018a59287508be801d997
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f0f9402a0a953142b1d723e242430cbab9b7984d
+          path: driver
+          persist-credentials: false
+      - name: Verify isolated source changes and dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+          test "$(git -C driver rev-parse HEAD)" = "$DRIVER"
+          test "$(git -C candidate rev-parse HEAD:src/anvil.cpp)" = "$EXPECTED_BLOB"
+          test "$(git -C candidate diff --name-only "$BASE" "$CANDIDATE")" = "src/anvil.cpp"
+          git -C candidate diff "$BASE" "$CANDIDATE" > "$OUT/source.diff"
+          for f in CMakeLists.txt tools/gha_fetch_corpus.py tools/paired_bench.py; do cmp "baseline/$f" "support/$f"; cmp "baseline/$f" "candidate/$f"; done
+          echo '9a42bf80f6a35bbec61f191a40daf416652e1ee9c35fd7461c5de13755209b08  support/tools/paired_bench.py' | sha256sum -c -
+          cp campaign/docs/A97-EXACT-DECODE-KERNELS-PREREG.md "$OUT/"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build libbrotli-dev libzstd-dev time util-linux
+          { uname -a; lscpu; clang++-18 --version; python3 --version; dpkg-query -W libbrotli-dev libzstd-dev; } > "$OUT/environment.txt"
+          sha256sum baseline/src/anvil.cpp candidate/src/anvil.cpp campaign/prototypes/a97_differential.cpp driver/tools/a93_full_file_scout.py support/tools/paired_bench.py support/tools/a70_paired_capture.py > "$OUT/sources.txt"
+      - name: Execute actual-source differential gates under sanitizers
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          clang++-18 -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -D"$TEST_DEFINE" -I candidate/src campaign/prototypes/a97_differential.cpp -o a97-differential
+          ./a97-differential 2>&1 | tee "$OUT/differential.log"
+          grep '^A97_DIFFERENTIAL_PASS ' "$OUT/differential.log"
+      - name: Build immutable codec variants
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          build() {
+            cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DANVIL_BUILD_NATIVE_BENCH=OFF
+            cmake --build "$2" --parallel 4 --target anvil
+          }
+          build baseline old-build
+          build candidate new-build
+          cp old-build/compile_commands.json "$OUT/old-compile-commands.json"
+          cp new-build/compile_commands.json "$OUT/new-compile-commands.json"
+          sha256sum old-build/anvil new-build/anvil > "$OUT/binaries.txt"
+          { wc -c old-build/anvil new-build/anvil; ldd old-build/anvil; ldd new-build/anvil; } > "$OUT/footprint.txt"
+      - name: Run exact-wire full-file causal A/B
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 1200 - $(date +%s) ))
+          test "$remaining" -gt 0
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u driver/tools/a93_full_file_scout.py --lane arithmetic --file "$FILE" --old old-build/anvil --new new-build/anvil --support support --out "$OUT" 2>&1 | tee "$OUT/scout.log"
+      - name: Preserve completed and partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a97-${{ matrix.lane }}-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
