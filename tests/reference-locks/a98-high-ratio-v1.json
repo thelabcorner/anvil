@@ -1,0 +1,67 @@
+{
+  "schema": 2,
+  "scope": "three explicit high-ratio mainstream operating points; not universal or all levels",
+  "required_references": [
+    "brotli-q11-lw30",
+    "xz-9e",
+    "zstd-19"
+  ],
+  "references": {
+    "brotli-q11-lw30": {
+      "version": "1.1.0-2ubuntu0.1",
+      "helper_commit": "2c5eeb9e570b1e1162cbff98d29e0a978edeca92",
+      "helper_blob": "c9a55893b827f6f45e6855a79514a91e0787346d",
+      "encode": [
+        "brotli_lw",
+        "c",
+        "{input}",
+        "{output}"
+      ],
+      "decode": [
+        "brotli_lw",
+        "d",
+        "{input}",
+        "{output}",
+        "{original_bytes}"
+      ]
+    },
+    "xz-9e": {
+      "version": "5.4.5",
+      "encode": [
+        "xz",
+        "-9e",
+        "--threads=1",
+        "-c",
+        "{input}"
+      ],
+      "decode": [
+        "xz",
+        "-d",
+        "-c",
+        "{input}"
+      ]
+    },
+    "zstd-19": {
+      "version": "1.5.7",
+      "encode": [
+        "zstd",
+        "-19",
+        "-q",
+        "-f",
+        "{input}",
+        "-o",
+        "{output}"
+      ],
+      "decode": [
+        "zstd",
+        "-d",
+        "-q",
+        "-f",
+        "{input}",
+        "-o",
+        "{output}"
+      ]
+    }
+  },
+  "note": "Versions are grounded in A92 archived reference-versions.txt. Require matching versions, exact command semantics and actual executable/dependency hashes; no substitutions if pinned versions unavailable. The xz stdout bytes must be redirected to the output path. No new benchmark authorized by this lock. These three modes are the initial fixed reference floor, not a complete reference frontier."
+}
