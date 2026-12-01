@@ -103,7 +103,7 @@ static Bytes decode118(const Bytes& wire){
         auto raw=get_uvar(p,e);
         need(raw==block_length(static_cast<size_t>(total)-output.size(),CAP),"block extent");
         size_t n=static_cast<size_t>(raw);
-        auto checksum=get_u32le(p,e),rate=get_uvar(p,e),count=get_uvar(p,e);
+        auto checksum=get_u32le(p,e);auto rate=get_uvar(p,e),count=get_uvar(p,e);
         need(rate>=2&&rate<=n&&!(rate&(rate-1))&&count==1+(n-1)/rate&&count<=static_cast<uint64_t>(e-p)/4,"aux bounds");
         std::vector<int32_t> indexes(static_cast<size_t>(count));
         for(auto& i:indexes){auto v=get_u32le(p,e);need(v>=1&&v<=n,"aux index");i=static_cast<int32_t>(v);}
