@@ -191,8 +191,11 @@ try:
                  "control":(4322015,"41818777a428b6bb4ffba612f534afa5174de9a8df112a963d2b964bcf8dc348"),
                  "xz-9e":(4491264,"6e64e693062b6557102bd21384a8a0bf7e014533d91feb69580ba610e81c6811")},
         "reymont":{"source":"0eac0114a3dfe6e2ee1f345a0f79d653cb26c3bc9f0ed79238af4933422b7578",
+                   "control":(1541473,"2f8599299bfea0c51654c08587429add0aca36295e305ded765030f7f61226e0"),
                    "xz-9e":(1315592,"c008afe52bf1d146f25510af3d144b1afc20ba8116599701b211937a1959495b")},
-        "xml":{"source":"0e82e54e695c1938e4193448022543845b33020c8be6bf3bf3ead2224903e08c"}
+        "xml":{"source":"0e82e54e695c1938e4193448022543845b33020c8be6bf3bf3ead2224903e08c",
+               "control":(551409,"5498abb35cb208765e1c22124ef69a572f8cd9906553855122cb2664857989f6"),
+               "xz-9e":(434892,"fa536cba05ed5c3e2db62a76e605e2ecce84bbed367c4be7397983c11de06f74")}
     }[a.file]
     require(source_hash==frozen["source"],"canonical source changed")
     if "control" in frozen:
@@ -245,6 +248,32 @@ try:
     q=state["internal_a120"]
     q["valid_with_nulls"]=q["ab"]["valid"] and all(q[k]["valid"] and q[k]["ci95"][0]<=1<=q[k]["ci95"][1] for k in ("null-pre","null-post"))
     save()
+    # On the four-state jobs independently encode the one-state peer,
+    # verify its entire output, and pair both using the SAME native decoder.
+    # Model choices can differ when the actual wire-cost minimum differs;
+    # this is the full state-count configuration comparison, not pure ILP.
+    state["internal_state_count"]=None
+    if a.lane=="4":
+        sw=out/"single-state-control.wire"
+        one=observe("single-state-control-encode",wrapper([build/"a122","c",src,sw,"1"],"/dev/null"),sw)
+        d=work/"single-state-control.decoded"
+        one["roundtrip"]=observe("single-state-control-decode",command("candidate","decode",sw,d),d,source_hash)
+        d.unlink()
+        lines=[x for x in (out/"single-state-control-encode.stderr").read_text().splitlines() if x.startswith("A122_ACCOUNT ")]
+        require(len(lines)==1,"single-state accounting")
+        oc={k:int(v) for k,v in (x.split("=",1) for x in lines[0].split()[1:])}
+        require(oc["lanes"]==1 and oc["complete_wire_bytes"]==one["bytes"],"single-state wire identity")
+        require(all(oc[k]==ac[k] for k in ("source_bytes","maximal_runs","long_runs","regions","raw_exception_bytes","exception_wire_bytes")),"state-count changed run geometry")
+        require(oc["joint_wire_bytes"]+oc["exception_wire_bytes"]+oc["framing_bytes"]==one["bytes"],"single-state byte accounting")
+        one["accounting"]=oc;state["single_state_control"]=one
+        state["internal_state_count"]={};save()
+        for leg in ("null-pre","ab","null-post"):
+            pw=wires["candidate"] if leg=="ab" else sw
+            state["internal_state_count"][leg]=session("state-count-decode-"+leg,command("candidate","decode",sw,left),command("candidate","decode",pw,right),left,right,source_hash,source_hash)
+            save()
+        q=state["internal_state_count"]
+        q["valid_with_nulls"]=q["ab"]["valid"] and all(q[k]["valid"] and q[k]["ci95"][0]<=1<=q[k]["ci95"][1] for k in ("null-pre","null-post"))
+        save()
     # Repeated RSS is only decision-changing after passing bytes and both
     # time gates. Candidate samples are shared within this job, not across
     # hosts. No resource conclusions from skipped one-shot measurements.
@@ -274,6 +303,6 @@ try:
     state["memory"]=memory
     state["closure_bytes"]={n:state["arms"][n]["closure"]["total_bytes"] for n in names}
     state["status"]="COMPLETE";save()
-    print(json.dumps({"status":state["status"],"file":a.file,"scope":state["scope"],"wire_bytes":{n:state["arms"][n]["wire"]["bytes"] for n in names},"comparisons":state["comparisons"],"memory":state["memory"],"rss_samples_bytes":rss,"closure_bytes":state["closure_bytes"],"decoder_only_closure_bytes":state["decoder_only_closure_bytes"],"resource_eligible_references":eligible,"lane":a.lane,"internal_a120":state["internal_a120"],"joint_accounting":state["joint_accounting"]},sort_keys=True),flush=True)
+    print(json.dumps({"status":state["status"],"file":a.file,"scope":state["scope"],"wire_bytes":{n:state["arms"][n]["wire"]["bytes"] for n in names},"comparisons":state["comparisons"],"memory":state["memory"],"rss_samples_bytes":rss,"closure_bytes":state["closure_bytes"],"decoder_only_closure_bytes":state["decoder_only_closure_bytes"],"resource_eligible_references":eligible,"lane":a.lane,"internal_a120":state["internal_a120"],"joint_accounting":state["joint_accounting"],"internal_state_count":state["internal_state_count"],"single_state_control":state.get("single_state_control")},sort_keys=True),flush=True)
 except BaseException as e:
     state["failure"]=repr(e);save();raise
