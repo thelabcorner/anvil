@@ -85,6 +85,29 @@ struct BitReader {
     size_t consumed_bytes() const { return byte; }
 };
 
+// A93: experimentally reuse one exact unsigned reciprocal for the two
+// interval endpoints. The quotient correction is the frozen A90 identity.
+// This changes neither interval arithmetic nor the wire. Portable fallback
+// retains the original two divisions.
+static inline std::pair<uint64_t,uint64_t> arithmetic_quotient_pair(
+    uint64_t xlo, uint64_t xhi, uint32_t total) {
+    if (!total) throw std::runtime_error("zero arithmetic total");
+#if defined(__SIZEOF_INT128__)
+    if (total == 1) return {xlo, xhi};
+    constexpr uint64_t max64 = std::numeric_limits<uint64_t>::max();
+    const uint64_t q = max64 / total;
+    const uint64_t rem = max64 % total;
+    const uint64_t m = q + (rem == static_cast<uint64_t>(total) - 1 ? 1 : 0);
+    auto exact = [&](uint64_t x) -> uint64_t {
+        const uint64_t q0 = static_cast<uint64_t>((static_cast<unsigned __int128>(x) * m) >> 64);
+        return q0 + static_cast<uint64_t>(x - q0 * total >= total);
+    };
+    return {exact(xlo), exact(xhi)};
+#else
+    return {xlo / total, xhi / total};
+#endif
+}
+
 class ArithmeticEncoder {
     BitWriter bw_;
     uint32_t low_ = 0;
@@ -99,8 +122,9 @@ public:
     void encode(uint32_t cum_lo, uint32_t cum_hi, uint32_t total) {
         if (!(cum_lo < cum_hi && cum_hi <= total && total > 0)) throw std::runtime_error("bad arithmetic interval");
         uint64_t range = static_cast<uint64_t>(high_) - low_ + 1;
-        high_ = low_ + static_cast<uint32_t>((range * cum_hi) / total - 1);
-        low_  = low_ + static_cast<uint32_t>((range * cum_lo) / total);
+        const auto endpoints = arithmetic_quotient_pair(range * cum_lo, range * cum_hi, total);
+        high_ = low_ + static_cast<uint32_t>(endpoints.second - 1);
+        low_  = low_ + static_cast<uint32_t>(endpoints.first);
         for (;;) {
             if (high_ < kHalf) {
                 emit_plus_pending(0);
@@ -142,8 +166,9 @@ public:
     }
     void consume(uint32_t cum_lo, uint32_t cum_hi, uint32_t total) {
         uint64_t range = static_cast<uint64_t>(high_) - low_ + 1;
-        high_ = low_ + static_cast<uint32_t>((range * cum_hi) / total - 1);
-        low_  = low_ + static_cast<uint32_t>((range * cum_lo) / total);
+        const auto endpoints = arithmetic_quotient_pair(range * cum_lo, range * cum_hi, total);
+        high_ = low_ + static_cast<uint32_t>(endpoints.second - 1);
+        low_  = low_ + static_cast<uint32_t>(endpoints.first);
         for (;;) {
             if (high_ < kHalf) {
                 // no offset
