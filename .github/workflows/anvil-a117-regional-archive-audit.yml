@@ -7,6 +7,20 @@ on:
         type: string
         required: true
         description: Unique manual audit label
+      audit_key:
+        type: choice
+        required: true
+        default: all
+        description: All immutable shards, or one shard for transport-only retry
+        options:
+          - all
+          - mr-16384-1
+          - mr-16384-2
+          - mr-65536-1
+          - mr-65536-2
+          - dickens-65536-1
+          - osdb-65536-1
+          - x-ray-65536-1
 permissions:
   contents: read
   actions: read
@@ -21,7 +35,7 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        key: [mr-16384-1, mr-16384-2, mr-65536-1, mr-65536-2, dickens-65536-1, osdb-65536-1, x-ray-65536-1]
+        key: ${{ fromJSON(inputs.audit_key == 'all' && '["mr-16384-1","mr-16384-2","mr-65536-1","mr-65536-2","dickens-65536-1","osdb-65536-1","x-ray-65536-1"]' || format('["{0}"]', inputs.audit_key)) }}
     env:
       KEY: ${{ matrix.key }}
       CAMPAIGN: 9c556b61a2f3022af50dfd17ac1b68a3ae3c55e3
