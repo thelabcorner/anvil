@@ -33,12 +33,12 @@ jobs:
       GROUP: ${{ matrix.group }}
       SHARD: ${{ matrix.shard }}
       SHARDS: ${{ matrix.shards }}
-      CAMPAIGN: eade21ed52c6c76e8d7f45d018b9d1ce86fe3684
+      CAMPAIGN: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
       LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: eade21ed52c6c76e8d7f45d018b9d1ce86fe3684
+          ref: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
           path: campaign
           persist-credentials: false
       - uses: actions/checkout@v4
