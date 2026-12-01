@@ -1,0 +1,74 @@
+name: ANVIL A98 — promotion evidence contract tests
+run-name: A98 admission — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+        description: Unique manual validation label
+permissions:
+  contents: read
+concurrency:
+  group: anvil-a98-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: a98, ref: 67091a9d3703592df93c8de1b65d39278c2d6284, pattern: test_a98_promotion_admission.py}
+          - {lane: legacy-allaxis, ref: 7217bd1de7b09206976cf6f2359b91abc44c2811, pattern: test_pareto_allaxis_audit.py}
+          - {lane: lineage, ref: c94f55bc2139b69f02786c82a626281734b09b5e, pattern: test_corpus_lineage_gate.py}
+    env:
+      PIN: ${{ matrix.ref }}
+      PATTERN: ${{ matrix.pattern }}
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: suite
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'a98'
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Verify frozen source and run scalar contract tests
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "suite=$PIN" "lane=$LANE" > evidence/provenance.txt
+          test "$(git -C suite rev-parse HEAD)" = "$PIN"
+          if [ "$LANE" = a98 ]; then
+            test "$(git -C lock rev-parse HEAD)" = b56ea8cb2028a07f4272f6676e12588f215f765c
+            cmp lock/tests/reference-locks/a98-high-ratio-v1.json suite/tests/reference-locks/a98-high-ratio-v1.json
+            sha256sum lock/tests/reference-locks/a98-high-ratio-v1.json suite/tools/a98_promotion_admission.py > evidence/source-sha256.txt
+          fi
+          python3 --version | tee evidence/python.txt
+          python3 -m unittest discover -s suite/tests -p "$PATTERN" -v 2>&1 | tee evidence/tests.log
+          grep -E '^Ran [1-9][0-9]* tests? in ' evidence/tests.log
+          grep '^OK$' evidence/tests.log
+          if [ "$LANE" = lineage ]; then
+            set +e
+            python3 suite/tools/corpus_lineage_gate.py --manifest suite/tests/corpus/corpus-provenance-v1.json --repo-root suite --discovery tests/corpus/generated.json --validation tests/corpus/generated.jsonl tests/corpus/generated.sqlite --require-disjoint-lineage > evidence/lineage.json 2> evidence/lineage.stderr
+            rc=$?
+            set -e
+            test "$rc" = 1
+            grep 'SAME_FAMILY_TRANSFER_NOT_INDEPENDENT_HOLDOUT' evidence/lineage.json
+          fi
+      - name: Preserve scalar evidence
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a98-${{ matrix.lane }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
