@@ -28,7 +28,7 @@ jobs:
       BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
       SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
       LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
-      CAMPAIGN: c902704fd47da097d99ff011b2bc5a5ec671268d
+      CAMPAIGN: ee0503fa154133a03b861790aa4f78ea11cef98a
     steps:
       - name: Initialize immutable scope and budget
         run: |
@@ -38,7 +38,7 @@ jobs:
           printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "file=$FILE" "base=$BASE" "support=$SUPPORT" "lock=$LOCK" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
       - uses: actions/checkout@v4
         with:
-          ref: c902704fd47da097d99ff011b2bc5a5ec671268d
+          ref: ee0503fa154133a03b861790aa4f78ea11cef98a
           path: campaign
           persist-credentials: false
       - uses: actions/checkout@v4
