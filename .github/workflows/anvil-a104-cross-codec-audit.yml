@@ -1,0 +1,70 @@
+name: ANVIL A104 — independent cross-codec archive audit
+run-name: A104 archive audit — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        description: Unique manual audit label
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a104-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        include:
+          - {group: a101, shard: 0, shards: 2}
+          - {group: a101, shard: 1, shards: 2}
+          - {group: a102, shard: 0, shards: 2}
+          - {group: a102, shard: 1, shards: 2}
+          - {group: a103, shard: 0, shards: 3}
+          - {group: a103, shard: 1, shards: 3}
+          - {group: a103, shard: 2, shards: 3}
+    env:
+      GROUP: ${{ matrix.group }}
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ matrix.shards }}
+      CAMPAIGN: eade21ed52c6c76e8d7f45d018b9d1ce86fe3684
+      LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: eade21ed52c6c76e8d7f45d018b9d1ce86fe3684
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Reconcile immutable archive shard
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C lock rev-parse HEAD)" = "$LOCK"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "campaign=$CAMPAIGN" "lock=$LOCK" "group=$GROUP" "shard=$SHARD" "shards=$SHARDS" > evidence/provenance.txt
+          sha256sum campaign/tools/a104_cross_codec_archive_audit.py lock/tests/reference-locks/a98-high-ratio-v1.json > evidence/source-sha256.txt
+          cp campaign/docs/A104-CROSS-CODEC-ARCHIVE-AUDIT.md evidence/
+          python3 -u campaign/tools/a104_cross_codec_archive_audit.py --group "$GROUP" --shard "$SHARD" --shards "$SHARDS" --lock lock/tests/reference-locks/a98-high-ratio-v1.json --out evidence 2>&1 | tee evidence/audit.log
+      - name: Preserve completed or partial audit evidence
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a104-${{ matrix.group }}-${{ matrix.shard }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
