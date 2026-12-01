@@ -7,6 +7,20 @@ on:
         type: string
         required: true
         description: Unique manual research label
+      stratum:
+        type: choice
+        required: true
+        default: all
+        description: All frozen strata or an isolated transport-only retry
+        options:
+          - all
+          - mr
+          - x-ray
+          - xml
+          - reymont
+          - samba
+          - sao
+          - ooffice
 permissions:
   contents: read
   actions: read
@@ -21,7 +35,7 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        file: [mr, x-ray, xml, reymont, samba, sao, ooffice]
+        file: ${{ fromJSON(inputs.stratum == 'all' && '["mr","x-ray","xml","reymont","samba","sao","ooffice"]' || format('["{0}"]', inputs.stratum)) }}
     env:
       FILE: ${{ matrix.file }}
       OUT: ${{ github.workspace }}/evidence
