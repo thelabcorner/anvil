@@ -7,6 +7,12 @@ on:
         type: string
         required: true
         description: Unique manual research label
+      shard:
+        type: choice
+        required: true
+        default: all
+        description: Full frozen matrix or isolated XML single-state setup retry
+        options: [all, xml-single]
 permissions:
   contents: read
 concurrency:
@@ -20,9 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        file: [mr, x-ray, reymont, xml]
-        lane: ["1", "4"]
-        replicate: [1]
+        include: ${{ fromJSON(inputs.shard == 'all' && '[{"file":"mr","lane":"1","replicate":1},{"file":"mr","lane":"4","replicate":1},{"file":"x-ray","lane":"1","replicate":1},{"file":"x-ray","lane":"4","replicate":1},{"file":"reymont","lane":"1","replicate":1},{"file":"reymont","lane":"4","replicate":1},{"file":"xml","lane":"1","replicate":1},{"file":"xml","lane":"4","replicate":1}]' || '[{"file":"xml","lane":"1","replicate":1}]') }}
     env:
       FILE: ${{ matrix.file }}
       LANE: ${{ matrix.lane }}
