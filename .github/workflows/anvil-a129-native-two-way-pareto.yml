@@ -7,8 +7,15 @@ on:
         type: string
         required: true
         description: Unique manual research label
+      shard:
+        type: choice
+        required: true
+        default: all
+        description: Full original matrix or isolated pre-experiment Zstd environment repair
+        options: [all, mr-dynamic-1, mr-dynamic-2, x-ray-dynamic-1, x-ray-dynamic-2]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: anvil-a129-${{ inputs.label }}
   cancel-in-progress: false
@@ -20,9 +27,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        file: [mr, x-ray]
-        linkage: [dynamic, static]
-        replicate: [1, 2]
+        include: ${{ fromJSON(inputs.shard == 'all' && '[{"file":"mr","linkage":"dynamic","replicate":1},{"file":"mr","linkage":"dynamic","replicate":2},{"file":"mr","linkage":"static","replicate":1},{"file":"mr","linkage":"static","replicate":2},{"file":"x-ray","linkage":"dynamic","replicate":1},{"file":"x-ray","linkage":"dynamic","replicate":2},{"file":"x-ray","linkage":"static","replicate":1},{"file":"x-ray","linkage":"static","replicate":2}]' || format('[{{"file":"{0}","linkage":"dynamic","replicate":{1}}}]', startsWith(inputs.shard,'mr-') && 'mr' || 'x-ray', endsWith(inputs.shard,'-1') && '1' || '2')) }}
     env:
       FILE: ${{ matrix.file }}
       LINKAGE: ${{ matrix.linkage }}
@@ -32,7 +37,7 @@ jobs:
       SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
       CAPTURE: 0844439b162dd60d7e4d52bd63bdb2b34e1f3603
       LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
-      CAMPAIGN: 45a1cb3299b1947a4acc08530982437ae3cf93f8
+      CAMPAIGN: 4fba0ef2817211497afddd3dd011b88896b19431
     steps:
       - name: Initialize immutable experiment budget
         run: |
@@ -42,7 +47,7 @@ jobs:
           printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "file=$FILE" "linkage=$LINKAGE" "replicate=$REPLICATE" "capture=$CAPTURE" "base=$BASE" "support=$SUPPORT" "lock=$LOCK" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
       - uses: actions/checkout@v4
         with:
-          ref: 45a1cb3299b1947a4acc08530982437ae3cf93f8
+          ref: 4fba0ef2817211497afddd3dd011b88896b19431
           path: campaign
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -84,6 +89,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang-18 libstdc++-13-dev libc6-dev liblzma-dev xz-utils binutils libbrotli-dev libzstd-dev zstd cmake ninja-build time util-linux
           { uname -a; lscpu; clang++-18 --version; python3 --version; xz --version; dpkg-query -W libc6-dev libstdc++-13-dev liblzma-dev; } > "$OUT/environment.txt"
           sha256sum baseline/src/anvil.cpp baseline/third_party/libsais/src/libsais.c campaign/prototypes/a102_external_slack.cpp campaign/prototypes/a118_run_head_factorization.cpp campaign/prototypes/a120_fused_run_decoder.c campaign/prototypes/a127_encoder_entry.cpp campaign/prototypes/a127_decoder_entry.c campaign/prototypes/a128_native_codec.c campaign/prototypes/a127_xz_two_way.c campaign/tools/a129_native_two_way_scout.py capture/tools/a100_cross_codec_capture.py support/tools/paired_bench.py "$OUT/reference-lock.json" > "$OUT/sources.txt"
+      - name: Restore byte-identical prior Zstd after pre-experiment environment rejection
+        if: inputs.shard != 'all'
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp campaign/docs/A129-REFERENCE-ENVIRONMENT-REPAIR.md "$OUT/"
+          sha256sum campaign/tools/a129_restore_locked_zstd.py >> "$OUT/sources.txt"
+          python3 -u campaign/tools/a129_restore_locked_zstd.py --dest "$GITHUB_WORKSPACE/locked-reference" --out "$OUT" --lock "$OUT/reference-lock.json"
+          printf '%s\n' "$GITHUB_WORKSPACE/locked-reference" >> "$GITHUB_PATH"
       - name: Build separate controls and native C alternatives
         timeout-minutes: 8
         run: |
