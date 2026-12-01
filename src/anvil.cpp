@@ -81,6 +81,22 @@ struct BitReader {
         --have;
         return static_cast<uint32_t>(acc >> have) & 1u;
     }
+    // A97: consume k (0..32) bits with precisely the same byte-touch and
+    // zero-padding semantics as k calls to bit().
+    uint32_t take(unsigned k) {
+        uint32_t value=0;
+        while(k) {
+            if(!have) {
+                if(byte>=n) return static_cast<uint32_t>(static_cast<uint64_t>(value)<<k);
+                acc=p[byte++]; have=8;
+            }
+            const unsigned count=std::min(k,static_cast<unsigned>(have));
+            have-=static_cast<int>(count);
+            value=(value<<count)|static_cast<uint32_t>((acc>>have)&((1u<<count)-1u));
+            k-=count;
+        }
+        return value;
+    }
     // Number of payload bytes touched (a partially-consumed buffered byte counts).
     size_t consumed_bytes() const { return byte; }
 };
@@ -145,16 +161,24 @@ public:
         high_ = low_ + static_cast<uint32_t>((range * cum_hi) / total - 1);
         low_  = low_ + static_cast<uint32_t>((range * cum_lo) / total);
         for (;;) {
-            if (high_ < kHalf) {
-                // no offset
-            } else if (low_ >= kHalf) {
-                code_ -= kHalf; low_ -= kHalf; high_ -= kHalf;
+            if (high_ < kHalf || low_ >= kHalf) {
+                // Consecutive E1/E2 steps remove the common MSB prefix.
+                // 64-bit intermediates make the k=32 degenerate case defined.
+                const unsigned k=std::max(1u,static_cast<unsigned>(std::countl_zero(low_^high_)));
+                if(k==1) {
+                    low_<<=1; high_=(high_<<1)|1u;
+                    code_=(code_<<1)|br_.bit();
+                } else {
+                    low_=static_cast<uint32_t>(static_cast<uint64_t>(low_)<<k);
+                    high_=static_cast<uint32_t>((static_cast<uint64_t>(high_)<<k)|((uint64_t{1}<<k)-1));
+                    code_=static_cast<uint32_t>((static_cast<uint64_t>(code_)<<k)|br_.take(k));
+                }
             } else if (low_ >= kFirstQtr && high_ < kThirdQtr) {
-                code_ -= kFirstQtr; low_ -= kFirstQtr; high_ -= kFirstQtr;
+                // E3 is unchanged; pending underflow is not a common prefix.
+                code_-=kFirstQtr; low_-=kFirstQtr; high_-=kFirstQtr;
+                low_<<=1; high_=(high_<<1)|1u;
+                code_=(code_<<1)|br_.bit();
             } else break;
-            low_ <<= 1;
-            high_ = (high_ << 1) | 1u;
-            code_ = (code_ << 1) | br_.bit();
         }
     }
 };
