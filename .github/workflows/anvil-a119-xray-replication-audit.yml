@@ -1,0 +1,69 @@
+name: ANVIL A119 — X-ray replication audit
+run-name: A119 X-ray replication audit — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+        description: Unique manual audit label
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a119-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        key: [x-ray-65536-1, x-ray-65536-2]
+    env:
+      KEY: ${{ matrix.key }}
+      CAMPAIGN: 99fd216ca32b963925a37316ac098b7f7532e255
+      AUDITOR: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
+      LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 99fd216ca32b963925a37316ac098b7f7532e255
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
+          path: auditor
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Reconcile pinned timing, memory and ELF evidence
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C auditor rev-parse HEAD)" = "$AUDITOR"
+          test "$(git -C lock rev-parse HEAD)" = "$LOCK"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "campaign=$CAMPAIGN" "auditor=$AUDITOR" "lock=$LOCK" "key=$KEY" > evidence/provenance.txt
+          sha256sum campaign/tools/a119_xray_replication_audit.py auditor/tools/a104_cross_codec_archive_audit.py lock/tests/reference-locks/a98-high-ratio-v1.json > evidence/sources.txt
+          cp campaign/docs/A119-XRAY-REPLICATION-AUDIT.md evidence/
+          readelf --version > evidence/readelf-version.txt
+          python3 -u campaign/tools/a119_xray_replication_audit.py --key "$KEY" --auditor auditor --lock lock/tests/reference-locks/a98-high-ratio-v1.json --out evidence 2>&1 | tee evidence/audit.log
+      - name: Preserve completed or partial audit
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a119-${{ matrix.key }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
