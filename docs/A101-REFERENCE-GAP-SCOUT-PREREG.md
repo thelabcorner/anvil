@@ -1,0 +1,15 @@
+# A101 — strict external-reference gap scout (2026-12-01)
+
+A97's exact-wire renormalization candidate is the fixed experimental subject, not a promoted production codec. A99 independently reproduced the MR and dickens decode gains; OSDB also improved, but repeated resource measurements overlap. The 64-byte full CLI growth remains charged. A100 repaired capture passed 9/9 tests and unchanged A70 44/44 (46596847447). Stop treating ANVIL-vs-ANVIL speedups as external dominance.
+
+## Frozen scope and identities
+
+Candidate 3135739b7d92653f6c64ac83c0200c8e83248a47, source blob 02d920ad53413dabe6abc64f822255a08239ae0d, no integration or retuning. Capture 0844439b162dd60d7e4d52bd63bdb2b34e1f3603, original timing runner/support 407d84502471cf02c524862b6850f85900ffcfad. Independent reference lock b56ea8cb2028a07f4272f6676e12588f215f765c, driver 32177d8ad13ce22ffce1f40204625fa634102faf. Five full canonical Silesia files: dickens, mr, osdb, x-ray, xml. All four arms on the SAME runner per file, pinned same CPU for execution. These are discovery strata, not independent holdouts.
+
+ANVIL ratio auto direct, cap-8 MiB, aux on, context/lines off. No forced oracle selection, no filename routing. References are the frozen Brotli q11/lw30 helper/library, xz 5.4.5 -9e single-thread, zstd 1.5.7 -19. Verify exact versions, no substitution or tuning. Brotli helper source identical to locked blob. Uniform bash exec boundary, xz stdout redirected inside timing; all arms produce complete file outputs. Remove inherited CLI tuning environment variables. Retain actual full compressed files, source hash, exact roundtrip for every arm, argv, executable and linked library hashes/bytes, one-shot encode/decode RSS diagnostics. Linked closure is NOT decoder-only distribution accounting.
+
+## Decision order (predeclared early falsifiers)
+
+For each reference, first compare actual complete wire bytes. If larger, record BYTE_REGRESSION, skip timing for that reference. Otherwise run nine paired decode repetitions bracketed by two independent reference/reference null sessions, with per-arm verified output, frozen A100 capture and original estimator. Require valid controls and CI upper <=1 to advance to encode. If CI lower >1, record observed regression; if interval overlaps 1 or controls invalid, record inconclusive. Only a decode-nonregressing pair qualifies for paired encoding with each arm's own frozen compressed hash and equivalent nulls. Require encode CI upper <=1. No relaxed speed gate. Even if bytes and both timing screens pass, full repeated RSS, distribution, streaming/access, correctness and independent artifact reconciliation are still outstanding; no automatic promotion. Record skipped and incomplete measurements explicitly. A101 is a diagnostic falsifier, not an A98 all-axis manifest producer or certification.
+
+Five independent manual standard public-repository Ubuntu 24.04 jobs, 35-minute cap, absolute 30-minute pre-upload budget. No local tests, paid runners, production changes or duplicate A99 jobs. Preserve completed and partial evidence; do not infer from incomplete timing. Source and reference version mismatches fail closed.
