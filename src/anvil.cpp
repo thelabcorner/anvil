@@ -211,6 +211,41 @@ public:
 // block-sum walk (16-symbol blocks). The cumulative interval passed to
 // ArithmeticDecoder::consume is EXACTLY the same, so the decoded symbol stream
 // and the wire are unchanged; only the lookup structure differs.
+// A97 experimental exact inclusive-prefix lookup, SSE2 on x86-64.
+// Input is one complete 16-symbol block with sum <= 32768; target is
+// relative to that block. No speculative reads or changes to model updates.
+static inline std::pair<uint32_t,uint32_t> a97_cdf16(const uint16_t* f, uint32_t target) {
+    if (target < f[0]) return {0,0};
+#if defined(__x86_64__) || defined(_M_X64)
+    const __m128i bias = _mm_set1_epi16(static_cast<short>(-32768));
+    auto search8 = [&](const uint16_t* p, uint32_t t) -> std::pair<uint32_t,uint32_t> {
+        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+        v = _mm_add_epi16(v,_mm_slli_si128(v,2));
+        v = _mm_add_epi16(v,_mm_slli_si128(v,4));
+        v = _mm_add_epi16(v,_mm_slli_si128(v,8));
+        const auto bound = _mm_xor_si128(_mm_set1_epi16(static_cast<short>(t)),bias);
+        const auto mask = static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpgt_epi16(_mm_xor_si128(v,bias),bound)));
+        alignas(16) uint16_t prefix[8];
+        _mm_store_si128(reinterpret_cast<__m128i*>(prefix),v);
+        if (!mask) return {8,prefix[7]};
+        const uint32_t index=static_cast<uint32_t>(std::countr_zero(mask))/2;
+        return {index,index?prefix[index-1]:0u};
+    };
+    const auto first=search8(f,target);
+    if(first.first<8) return first;
+    const auto second=search8(f+8,target-first.second);
+    if(second.first>=8) throw std::runtime_error("arithmetic CDF target out of range");
+    return {8+second.first,first.second+second.second};
+#else
+    uint32_t sum=0;
+    for(uint32_t i=0;i<16;++i) {
+        if(sum+f[i]>target) return {i,sum};
+        sum+=f[i];
+    }
+    throw std::runtime_error("arithmetic CDF target out of range");
+#endif
+}
+
 class AdaptiveDecModel {
     static constexpr uint32_t kBlkShift = 4;              // 16 symbols/block
     static constexpr uint32_t kBlkSize = 1u << kBlkShift;
@@ -234,11 +269,17 @@ public:
     explicit AdaptiveDecModel(uint32_t alphabet = 256) : alphabet_(alphabet), freq_(alphabet, 1), blk_((alphabet + kBlkSize - 1) >> kBlkShift, 0) { rebuild(); }
     uint32_t decode(ArithmeticDecoder& ad) {
         uint32_t target = ad.scaled(total_);
+        if (target >= total_) throw std::runtime_error("arithmetic symbol out of range");
         uint32_t b = 0, sum = 0;
-        // blk_ sums to total_ > target, so this terminates inside blk_.
-        while (sum + blk_[b] <= target) { sum += blk_[b]; ++b; }
+        while (b < blk_.size() && sum + blk_[b] <= target) { sum += blk_[b]; ++b; }
+        if (b >= blk_.size()) throw std::runtime_error("arithmetic symbol out of range");
         uint32_t s = b << kBlkShift;
-        while (sum + freq_[s] <= target) { sum += freq_[s]; ++s; }
+        if (alphabet_ - s >= kBlkSize && total_ <= kModelRescale) {
+            const auto found=a97_cdf16(freq_.data()+s,target-sum);
+            s+=found.first; sum+=found.second;
+        } else {
+            while (s < alphabet_ && sum + freq_[s] <= target) { sum += freq_[s]; ++s; }
+        }
         if (s >= alphabet_) throw std::runtime_error("arithmetic symbol out of range");
         uint32_t lo = sum, hi = lo + freq_[s];
         ad.consume(lo, hi, total_); update(s); return s;
