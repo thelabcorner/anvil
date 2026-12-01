@@ -1,0 +1,125 @@
+name: ANVIL A93 — full-file arithmetic and routing scouts
+run-name: A93 full-file — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Unique manual campaign label
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: anvil-a93-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  scout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include:
+          - {lane: arithmetic, file: dickens}
+          - {lane: arithmetic, file: mr}
+          - {lane: routing, file: dickens}
+          - {lane: routing, file: mr}
+          - {lane: routing, file: mozilla}
+          - {lane: routing, file: nci}
+          - {lane: routing, file: osdb}
+          - {lane: routing, file: xml}
+          - {lane: routing, file: x-ray}
+          - {lane: routing, file: samba}
+    env:
+      LANE: ${{ matrix.lane }}
+      FILE: ${{ matrix.file }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      CANDIDATE: cf014e4e9f4e649b5636630f4030d65ed6851e3f
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      CAMPAIGN: 203d18284b7109f7a1f86459138f2e4cfb74722c
+    steps:
+      - name: Initialize evidence budget
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          date +%s > "$OUT/start.epoch"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "lane=$LANE" "file=$FILE" "baseline=$BASE" "candidate=$CANDIDATE" "support=$SUPPORT" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: 203d18284b7109f7a1f86459138f2e4cfb74722c
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'arithmetic'
+        with:
+          ref: cf014e4e9f4e649b5636630f4030d65ed6851e3f
+          path: candidate
+          persist-credentials: false
+      - name: Verify pinned sources and install dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+          for f in tools/paired_bench.py tools/gha_fetch_corpus.py src/anvil.cpp CMakeLists.txt; do cmp "baseline/$f" "support/$f"; done
+          echo '9a42bf80f6a35bbec61f191a40daf416652e1ee9c35fd7461c5de13755209b08  support/tools/paired_bench.py' | sha256sum -c -
+          if [ "$LANE" = arithmetic ]; then
+            test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+            for f in CMakeLists.txt tools/paired_bench.py tools/gha_fetch_corpus.py third_party/libsais/src/libsais.c third_party/libsais/include/libsais.h; do cmp "baseline/$f" "candidate/$f"; done
+            test "$(git -C candidate rev-parse HEAD:src/anvil.cpp)" = cab594c2525ec6b59d93b7b1e7ba19e475897564
+            diff -u baseline/src/anvil.cpp candidate/src/anvil.cpp > "$OUT/source.diff" || test "$?" = 1
+          fi
+          cp campaign/docs/A93-FULL-FILE-SCOUT-PREREG.md "$OUT/"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build libbrotli-dev libzstd-dev time util-linux
+          { uname -a; lscpu; clang++-18 --version; python3 --version; dpkg-query -W libbrotli-dev libzstd-dev; } > "$OUT/environment.txt"
+          sha256sum baseline/src/anvil.cpp support/tools/paired_bench.py support/tools/a70_paired_capture.py campaign/tools/a93_full_file_scout.py > "$OUT/source-sha256.txt"
+      - name: Build immutable serial codec variants
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          build() {
+            cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DANVIL_BUILD_NATIVE_BENCH=OFF
+            cmake --build "$2" --parallel 4 --target anvil
+          }
+          build baseline old-build
+          cp old-build/compile_commands.json "$OUT/old-compile-commands.json"
+          sha256sum old-build/anvil > "$OUT/binaries.txt"
+          { wc -c old-build/anvil; ldd old-build/anvil; } > "$OUT/footprint.txt"
+          if [ "$LANE" = arithmetic ]; then
+            build candidate new-build
+            cp new-build/compile_commands.json "$OUT/new-compile-commands.json"
+            sha256sum new-build/anvil >> "$OUT/binaries.txt"
+            { wc -c new-build/anvil; ldd new-build/anvil; } >> "$OUT/footprint.txt"
+          fi
+      - name: Execute preregistered full-file scout
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 1200 - $(date +%s) ))
+          test "$remaining" -gt 0
+          extra=()
+          if [ "$LANE" = arithmetic ]; then extra+=(--new new-build/anvil); fi
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a93_full_file_scout.py --lane "$LANE" --file "$FILE" --old old-build/anvil --support support --out "$OUT" "${extra[@]}" 2>&1 | tee "$OUT/scout.log"
+      - name: Preserve completed or partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a93-${{ matrix.lane }}-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
