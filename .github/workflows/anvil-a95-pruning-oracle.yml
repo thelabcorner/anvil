@@ -1,0 +1,90 @@
+name: ANVIL A95 — certified pruning feasibility oracle
+run-name: A95 pruning oracle — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+        description: Unique manually requested oracle campaign
+permissions:
+  contents: read
+concurrency:
+  group: anvil-a95-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        file: [dickens, mr, osdb, nci]
+    env:
+      FILE: ${{ matrix.file }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      CAMPAIGN: fdfac8cc991a55b75399969b0aee993f1fda6b64
+    steps:
+      - name: Initialize pinned experiment budget
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          date +%s > "$OUT/start.epoch"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "file=$FILE" "base=$BASE" "support=$SUPPORT" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: fdfac8cc991a55b75399969b0aee993f1fda6b64
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - name: Verify immutable sources and install dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+          for f in src/anvil.cpp CMakeLists.txt tools/gha_fetch_corpus.py; do cmp "baseline/$f" "support/$f"; done
+          cp campaign/docs/A95-CERTIFIED-PRUNING-ORACLE-PREREG.md "$OUT/"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build libbrotli-dev libzstd-dev time util-linux
+          { uname -a; lscpu; clang++-18 --version; dpkg-query -W libbrotli-dev libzstd-dev; } > "$OUT/environment.txt"
+          sha256sum baseline/src/anvil.cpp campaign/prototypes/a95_brotli_pruning_oracle.cpp campaign/tools/a95_brotli_pruning_oracle.py > "$OUT/sources.txt"
+      - name: Build frozen baseline and standalone oracle
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          cmake -S baseline -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build build --parallel 4 --target anvil
+          clang++-18 -std=c++20 -O3 -Wall -Wextra campaign/prototypes/a95_brotli_pruning_oracle.cpp -lbrotlienc -lbrotlicommon -o build/a95-oracle
+          cp build/compile_commands.json "$OUT/"
+          sha256sum build/anvil build/a95-oracle > "$OUT/binaries.txt"
+          { ldd build/anvil; ldd build/a95-oracle; } > "$OUT/linked-libraries.txt"
+      - name: Observe full-file stream emission and exact wire identity
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 900 - $(date +%s) ))
+          test "$remaining" -gt 0
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a95_brotli_pruning_oracle.py --file "$FILE" --anvil build/anvil --oracle build/a95-oracle --support support --out "$OUT" 2>&1 | tee "$OUT/run.log"
+      - name: Preserve completed and partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a95-oracle-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
