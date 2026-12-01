@@ -1,0 +1,76 @@
+name: ANVIL A131 — static two-way archive audit
+run-name: A131 static audit — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a131-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        key: [mr-static-1, mr-static-2, x-ray-static-1, x-ray-static-2]
+    env:
+      KEY: ${{ matrix.key }}
+      OUT: ${{ github.workspace }}/evidence
+      CAMPAIGN: 3b589035210d52d633f893d5ad0ac14036396135
+      AUDITOR: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
+      LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
+    steps:
+      - name: Initialize audit evidence
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "key=$KEY" "campaign=$CAMPAIGN" "auditor=$AUDITOR" "lock=$LOCK" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: 3b589035210d52d633f893d5ad0ac14036396135
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 59c7bda3ef1bde4f904b21c0502a9a1ce6cd15d3
+          path: auditor
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Verify immutable inputs
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C auditor rev-parse HEAD)" = "$AUDITOR"
+          test "$(git -C lock rev-parse HEAD)" = "$LOCK"
+          cp campaign/docs/A131-NATIVE-STATIC-ARCHIVE-AUDIT.md "$OUT/"
+          cp lock/tests/reference-locks/a98-high-ratio-v1.json "$OUT/reference-lock.json"
+          sha256sum campaign/tools/a131_native_static_archive_audit.py auditor/tools/a104_cross_codec_archive_audit.py "$OUT/reference-lock.json" > "$OUT/sources.txt"
+          readelf --version > "$OUT/readelf-version.txt"
+      - name: Reconcile static archive evidence
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -u campaign/tools/a131_native_static_archive_audit.py --key "$KEY" --auditor auditor --lock "$OUT/reference-lock.json" --out "$OUT" 2>&1 | tee "$OUT/audit.log"
+      - name: Preserve completed and partial evidence
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a131-${{ matrix.key }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
