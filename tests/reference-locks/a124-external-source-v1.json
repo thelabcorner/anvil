@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "scope": "External-source transfer; fixed public upstream files, not blinded holdout; no source or wire redistribution",
+  "inputs": {
+    "npm-lock": {
+      "repository": "npm/cli",
+      "commit": "787f1520fa412e91a5792468f1c7f25b166867a6",
+      "path": "package-lock.json",
+      "blob": "e0d7e033db33bd3e2f776f3cee54918cccaf2c83",
+      "bytes": 437638,
+      "family": "dependency lockfile",
+      "license_path": "LICENSE",
+      "license_blob": "0b6c2287459632e4aaf63bd7d53eb9ba054b57ea",
+      "license_note": "Artistic License 2.0 for npm application; dependency-specific terms acknowledged; A76 metadata candidate"
+    },
+    "llvm-x86": {
+      "repository": "llvm/llvm-project",
+      "commit": "87f0227cb60147a26a1eeb4fb06e3b505e9c7261",
+      "path": "llvm/lib/Target/X86/X86ISelLowering.cpp",
+      "blob": "12c40b501f627eca3817d5f1535911a2b10bc9ba",
+      "bytes": 2486895,
+      "family": "compiler source code",
+      "license_path": "llvm/LICENSE.TXT",
+      "license_blob": "fa6ac540007032cbd0ec772a1c72e6cb5527a4fe",
+      "license_note": "Apache-2.0 with LLVM exceptions; upstream license preserved"
+    },
+    "unicode-data": {
+      "repository": "unicode-org/unicodetools",
+      "commit": "013a5971c6dd7b2129a4048a58a0db38d289f2dd",
+      "path": "unicodetools/data/ucd/16.0.0/UnicodeData.txt",
+      "blob": "64258a37395359c2f8875fdf3432817c1c459c31",
+      "bytes": 2175362,
+      "family": "Unicode character properties",
+      "license_path": "LICENSE",
+      "license_blob": "d7e7973c2fd6f2586a8999a69dc21e39af26be0f",
+      "license_note": "Unicode License V3; upstream copyright and permission notice preserved"
+    },
+    "noto-jp": {
+      "repository": "google/fonts",
+      "commit": "3be84ecb1cb6f259e6766badc72d86fcb28f5232",
+      "path": "ofl/notosansjp/NotoSansJP[wght].ttf",
+      "blob": "cdd8f083c1f5928ff3361f8cda4d3fc9462cbe89",
+      "bytes": 9589900,
+      "family": "binary OpenType/TrueType font",
+      "license_path": "ofl/notosansjp/OFL.txt",
+      "license_blob": "1c9f43281b8f216c5461fe9ac729afbade7724e4",
+      "license_note": "SIL Open Font License 1.1; no font or compressed font published"
+    }
+  }
+}
