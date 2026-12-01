@@ -3,7 +3,7 @@
 import argparse,hashlib,json,os,random,re,subprocess,tempfile,time,zipfile,sys
 from pathlib import Path,PurePosixPath
 p=argparse.ArgumentParser()
-p.add_argument("--key",choices=["x-ray-dynamic-1","x-ray-dynamic-2"],required=True)
+p.add_argument("--key",choices=["mr-dynamic-1","mr-dynamic-2","x-ray-dynamic-1","x-ray-dynamic-2"],required=True)
 p.add_argument("--auditor",type=Path,required=True)
 p.add_argument("--lock",type=Path,required=True)
 p.add_argument("--out",type=Path,required=True)
@@ -11,9 +11,21 @@ a=p.parse_args()
 a.out.mkdir(parents=True,exist_ok=True)
 sys.path.insert(0,str(a.auditor.resolve()/"tools"))
 from a104_cross_codec_archive_audit import audit_pair,near,CAPTURE
-RUN=46715667363
-WORKFLOW="eca5eb6d6f6386e3be4a5e646e0f70dc12487c87"
+REPAIRED=a.key=="mr-dynamic-2"
+RUN=46716509756 if REPAIRED else 46715667363
+WORKFLOW="385f40b11dbd2f15b9ecb4f1b5dc47b5f2a6aaa1" if REPAIRED else "eca5eb6d6f6386e3be4a5e646e0f70dc12487c87"
+CAMPAIGN="4fba0ef2817211497afddd3dd011b88896b19431" if REPAIRED else "45a1cb3299b1947a4acc08530982437ae3cf93f8"
+FAILED_ARCHIVE=(15522074998,"687e7233338345e326b6cd69434699c5cb8b22a32e7343bc8b82db01a767902e")
+PRIOR_ZSTD=(15515003923,"e1693fbeab0834c566e402e1456d724fc9fe9e1e8b2b0c8825557524031c2bdc")
+ZSTD_ID=(1283088,"9890b3b6eb3174d8223ca8f020aa2f03addf7d077bb120dc2b3472108553db51")
+ZSTD_DEPS={
+ "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2":(236616,"5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"),
+ "/usr/lib/x86_64-linux-gnu/libc.so.6":(2129424,"755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a"),
+ "/usr/lib/x86_64-linux-gnu/liblz4.so.1.9.4":(137440,"40bffd0a098387368b16b992abd5f7cf43c0fa2f05cabe5a6d483719554adfda"),
+ "/usr/lib/x86_64-linux-gnu/libz.so.1.3":(113000,"f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242")}
 ARCHIVES={
+ "mr-dynamic-1":(15525932296,"f47f6225410313f8d5677c250e9dd528bf28849ef8f46c4e0439a746e1d9f889"),
+ "mr-dynamic-2":(15526866944,"b4815678c328712c481e87fa205bf0b6ff920b7d0b187f49155fb46b3174796b"),
  "x-ray-dynamic-1":(15524434208,"c0dfde5fbeded058b873e7ef4654ebf0a63f9ab81a01e4ac8b47b140ba39157f"),
  "x-ray-dynamic-2":(15526830388,"18d353f5787506782456ba797ddbf6639d0e559ff754892679b171c4595cf65b")}
 file,linkage,replicate=a.key.rsplit("-",2)
@@ -54,6 +66,58 @@ def proc(z,label,argv,code=0):
     for v in ("stdout","stderr"):
         require(len(member(z,label+"."+v))==r[v+"_bytes"],label+" "+v+" length")
     processes.add(label+".process.json")
+def retrieve(path,artifact,pin):
+    for attempt in range(3):
+        with path.open("wb") as f:
+            r=subprocess.run(["gh","api",f"repos/thelabcorner/anvil/actions/artifacts/{artifact}/zip"],stdout=f,stderr=subprocess.PIPE,timeout=120)
+        if r.returncode==0:break
+        e=r.stderr.decode(errors="replace");s["transport_errors"].append(e);save()
+        require(any("HTTP "+x in e for x in ("502","503","504")),"nontransient retrieval")
+        if attempt<2:time.sleep(attempt+1)
+    require(r.returncode==0 and digest(path.read_bytes())==pin,"immutable ZIP identity")
+def reconcile_repair(z,old,closures,lock,td):
+    require(REPAIRED and ZSTD_EXE==str(ROOT/"locked-reference/zstd"),"repair location")
+    c=closures["zstd-19"]
+    expected={**ZSTD_DEPS,ZSTD_EXE:ZSTD_ID}
+    require({p:(v["bytes"],v["sha256"]) for p,v in c["objects"].items()}==expected and c["bytes"]==3899568,"actual repaired executable/dependency identity")
+    receipt=obj(z,"zstd-restore.json")
+    require(receipt["status"]=="COMPLETE" and (receipt["artifact_id"],receipt["artifact_sha256"])==PRIOR_ZSTD and receipt["source_run"]==46700723678 and receipt["audit_run"]==46708471553,"restore provenance")
+    require(receipt["restored_path"]==ZSTD_EXE and (receipt["restored_executable_bytes"],receipt["restored_executable_sha256"])==ZSTD_ID and receipt["total_observed_closure_bytes"]==c["bytes"],"restore identity")
+    require({k:tuple(v) for k,v in receipt["actual_dependencies"].items()}==ZSTD_DEPS and {k:tuple(v) for k,v in receipt["expected_dependencies"].items()}==ZSTD_DEPS,"restore dependency receipts")
+    require(receipt["restored_version"]==old["reference_versions"]["zstd-19"],"restore version receipt")
+    # Reconcile against the independently audited previous reference archive
+    # and the failed original run; never execute any archived binary.
+    path=Path(td)/"prior-zstd.zip";retrieve(path,*PRIOR_ZSTD)
+    with zipfile.ZipFile(path) as prior:
+        require(prior.testzip() is None and len(set(prior.namelist()))==len(prior.namelist()),"prior reference archive integrity")
+        d=dict(x.split("=",1) for x in member(prior,"dispatch.txt").decode().splitlines())
+        require(d["run"]=="46700723678" and d["attempt"]=="1" and d["workflow"]=="e0df09ec079288179dabd5867fc2958065e1a685" and d["campaign"]=="ddb1168646e58b33778332ed43c52d42d169abc4" and d["file"]=="mr" and d["lane"]=="direct" and d["replicate"]=="1","prior reference dispatch")
+        require(d==receipt["prior_dispatch"] and member(prior,"dispatch.txt")==member(z,"zstd-restore-prior-dispatch.txt"),"prior dispatch receipt")
+        require(member(prior,"reference-lock.json")==lock,"prior reference lock")
+        state=obj(prior,"state.json")
+        require(state["status"]=="COMPLETE" and state["file"]=="mr" and state["lane"]=="direct","prior state")
+        arm=state["arms"]["zstd-19"]
+        require({k:arm["wire"][k] for k in ("bytes","sha256")}==fid(*OTHER["mr"]["zstd-19"]),"prior Zstd wire receipt")
+        original={**ZSTD_DEPS,"/usr/local/bin/zstd":ZSTD_ID}
+        require({v["path"]:(v["bytes"],v["sha256"]) for v in arm["closure"]["files"]}==original and arm["closure"]["total_bytes"]==c["bytes"],"prior closure identity")
+        for p,(size,sha) in original.items():
+            data=member(prior,"elf/"+sha)
+            require(fid(len(data),digest(data))==fid(size,sha) and data==member(z,"elf/"+sha),"byte-identical prior and repaired ELF "+p)
+    path=Path(td)/"failed-original.zip";retrieve(path,*FAILED_ARCHIVE)
+    with zipfile.ZipFile(path) as failed:
+        require(failed.testzip() is None and len(set(failed.namelist()))==len(failed.namelist()),"failed archive integrity")
+        d=dict(x.split("=",1) for x in member(failed,"dispatch.txt").decode().splitlines())
+        require(d=={"run":"46715667363","attempt":"1","workflow":"eca5eb6d6f6386e3be4a5e646e0f70dc12487c87","file":"mr","linkage":"dynamic","replicate":"2",
+          "base":"2c5eeb9e570b1e1162cbff98d29e0a978edeca92","support":"407d84502471cf02c524862b6850f85900ffcfad","capture":"0844439b162dd60d7e4d52bd63bdb2b34e1f3603",
+          "lock":"b56ea8cb2028a07f4272f6676e12588f215f765c","campaign":"45a1cb3299b1947a4acc08530982437ae3cf93f8"},"failed dispatch identity")
+        require(member(failed,"reference-lock.json")==lock,"failed reference lock")
+        fs=obj(failed,"state.json")
+        require(fs["status"]=="INCOMPLETE" and fs["file"]=="mr" and fs["linkage"]=="dynamic" and fs["failure"]=="RuntimeError('Zstd version')" and not fs["closures"] and not fs["fixtures"] and not fs.get("arms"),"failed pre-experiment state")
+        require(not any(PurePosixPath(k).name.startswith(("paired-","rss-")) for k in failed.namelist()),"failed run must not contain benchmark sessions")
+        p=obj(failed,"zstd-version.process.json")
+        version=member(failed,"zstd-version.stdout").decode().strip()
+        require(p["outcome"]=="PROCESS_EXITED" and p["returncode"]==0 and re.search(r"\bv1\.6\.0\b",version),"rejected reference version")
+    s["reference_repair"]={"status":"RECONCILED","prior_archive_id":PRIOR_ZSTD[0],"failed_archive_id":FAILED_ARCHIVE[0],"original_rejected_version":version,"restored_version":receipt["restored_version"],"byte_identical_elf_objects":len(expected)}
 def binary(name):
     if name=="xz-stock":return "/usr/bin/xz"
     if name=="zstd-19":return ZSTD_EXE
@@ -158,20 +222,13 @@ save()
 try:
     with tempfile.TemporaryDirectory() as td:
         archive=Path(td)/"source.zip"
-        for attempt in range(3):
-            with archive.open("wb") as f:
-                r=subprocess.run(["gh","api",f"repos/thelabcorner/anvil/actions/artifacts/{aid}/zip"],stdout=f,stderr=subprocess.PIPE,timeout=120)
-            if r.returncode==0:break
-            e=r.stderr.decode(errors="replace");s["transport_errors"].append(e);save()
-            require(any("HTTP "+x in e for x in ("502","503","504")),"nontransient retrieval")
-            if attempt<2:time.sleep(attempt+1)
-        require(r.returncode==0 and digest(archive.read_bytes())==pin,"immutable ZIP identity")
+        retrieve(archive,aid,pin)
         with zipfile.ZipFile(archive) as z:
             require(z.testzip() is None and len(set(z.namelist()))==len(z.namelist()),"archive integrity")
             dispatch=dict(x.split("=",1) for x in member(z,"dispatch.txt").decode().splitlines())
             require(dispatch=={"run":str(RUN),"attempt":"1","workflow":WORKFLOW,"file":file,"linkage":"dynamic","replicate":replicate,
               "base":"2c5eeb9e570b1e1162cbff98d29e0a978edeca92","support":"407d84502471cf02c524862b6850f85900ffcfad",
-              "capture":"0844439b162dd60d7e4d52bd63bdb2b34e1f3603","lock":"b56ea8cb2028a07f4272f6676e12588f215f765c","campaign":"45a1cb3299b1947a4acc08530982437ae3cf93f8"},"exact dispatch")
+              "capture":"0844439b162dd60d7e4d52bd63bdb2b34e1f3603","lock":"b56ea8cb2028a07f4272f6676e12588f215f765c","campaign":CAMPAIGN},"exact dispatch")
             lock=a.lock.read_bytes();require(member(z,"reference-lock.json")==lock,"reference lock")
             old=obj(z,"state.json")
             require(old["status"]=="COMPLETE" and old["file"]==file and old["linkage"]=="dynamic" and old["source_bytes"]==n and old["source_sha256"]==h and old["reference_lock_sha256"]==digest(lock),"source identity receipt")
@@ -190,7 +247,7 @@ try:
             bv=member(z,"brotli-version.stdout").decode().strip()
             require(bv==ref_versions["brotli-q11-lw30"]["version"],"Brotli version")
             zv_argv=obj(z,"zstd-version.process.json")["argv"]
-            require(zv_argv in (["/usr/bin/zstd","--version"],["/usr/local/bin/zstd","--version"]),"known stock Zstd path")
+            require(zv_argv==[str(ROOT/"locked-reference/zstd"),"--version"] if REPAIRED else zv_argv in (["/usr/bin/zstd","--version"],["/usr/local/bin/zstd","--version"]),"known Zstd path for dispatch")
             ZSTD_EXE=zv_argv[0]
             proc(z,"zstd-version",[ZSTD_EXE,"--version"])
             zv=member(z,"zstd-version.stdout").decode().strip()
@@ -205,6 +262,7 @@ try:
             for name in NAMES:closures[name]=elf(z,name,old["closures"][name],seen,bh)
             actual={PurePosixPath(x).name for x in z.namelist() if re.search(r"(?:^|/)elf/[0-9a-f]{64}$",x)}
             require(actual==seen,"extra or missing archived ELF files")
+            if REPAIRED:reconcile_repair(z,old,closures,lock,td)
             union={}
             for name in ("a118","a120"):
                 for x in old["closures"][name]["files"]:
