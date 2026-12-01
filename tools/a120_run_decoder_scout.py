@@ -13,7 +13,7 @@ import sys
 import time
 
 p=argparse.ArgumentParser()
-p.add_argument("--file",choices=["mr"],required=True)
+p.add_argument("--file",choices=["mr","x-ray"],required=True)
 p.add_argument("--lane",choices=["direct","rank"],required=True)
 p.add_argument("--build",type=Path,required=True)
 p.add_argument("--support",type=Path,required=True)
@@ -33,7 +33,7 @@ cpu=min(os.sched_getaffinity(0));deadline=time.monotonic()+a.budget_seconds
 refs=("brotli-q11-lw30","xz-9e","zstd-19")
 variant="a118"
 names=("candidate",*refs)
-state={"file":a.file,"status":"INCOMPLETE","scope":"A120_FUSED_RUN_DECODER_MR_KNOWN_STRATUM_NOT_HOLDOUT","variant":variant,"lane":a.lane,"cpu":cpu,"arms":{},"comparisons":{}}
+state={"file":a.file,"status":"INCOMPLETE","scope":"A120_FUSED_RUN_DECODER_KNOWN_STRATA_NOT_HOLDOUTS","variant":variant,"lane":a.lane,"cpu":cpu,"arms":{},"comparisons":{}}
 def require(ok,msg):
     if not ok:raise RuntimeError(msg)
 def sha(path):
@@ -183,7 +183,19 @@ try:
     d=work/(control+".decoded")
     arm["roundtrip"]=observe(control+"-decode",command(control,"decode",cw,d),d,source_hash)
     d.unlink();save()
-    require((arm["wire"]["bytes"],arm["wire"]["sha256"])==(2618689,"54757834c1f145b8b95e7563e3ffe00983563cc97f9f0759c30e3fcf17a33c6d"),"A114 control wire changed")
+    frozen={
+        "mr":{"source":"68637ed52e3e4860174ed2dc0840ac77d5f1a60abbcb13770d5754e3774d53e6",
+              "control":(2618689,"54757834c1f145b8b95e7563e3ffe00983563cc97f9f0759c30e3fcf17a33c6d"),
+              "direct":(2666652,"07bf84bb241a71345e19e66890e1d3123b8b338d3e699eed40efdd18f1de2192"),
+              "rank":(2612120,"9ec633fa74079d608a8e7d5567519324eed839ec7cbcecf34e2d47b3c764417d"),
+              "xz-9e":(2751892,"7f493be80e17e02b14d386205cb80b03924973a690a6d04910080a3843160ab8")},
+        "x-ray":{"source":"7de9fce1405dc44ae5e6813ed21cd5751e761bd4265655a005d39b9685d1c9ad",
+                 "control":(4226635,"6901f6792bf55d0aae0af722fa1f60a761f0da7cc10d3a9f569a7d722d19967a"),
+                 "direct":(4322015,"41818777a428b6bb4ffba612f534afa5174de9a8df112a963d2b964bcf8dc348"),
+                 "rank":(4196929,"9c1a3151a708ebe9ddf3e58a988b260baa861febd27295230fea90a551f6c611"),
+                 "xz-9e":(4491264,"6e64e693062b6557102bd21384a8a0bf7e014533d91feb69580ba610e81c6811")}}[a.file]
+    require(source_hash==frozen["source"],"canonical source changed")
+    require((arm["wire"]["bytes"],arm["wire"]["sha256"])==frozen["control"],"A114 control wire changed")
     state["decoder_only_closure_bytes"]={"candidate":state["arms"]["candidate"]["closure"]["total_bytes"],"xz":state["additional_decoders"]["decoder-only-xz"]["closure"]["total_bytes"]}
     save()
     # Scoped truncation check before timings; no production robustness claim.
@@ -192,13 +204,10 @@ try:
     run(command("candidate","decode",bad,dest),timeout=remaining(60),expect_failure=True,evidence_prefix=out/"truncation")
     require(not dest.exists() and not list(work.glob(dest.name+".a120-part-*")),"truncated output retained")
     state["scoped_truncation_pass"]=True;save()
-    if a.file=="mr":
-        require(source_hash=="68637ed52e3e4860174ed2dc0840ac77d5f1a60abbcb13770d5754e3774d53e6","MR source identity")
-        expected={"direct":(2666652,"07bf84bb241a71345e19e66890e1d3123b8b338d3e699eed40efdd18f1de2192"),"rank":(2612120,"9ec633fa74079d608a8e7d5567519324eed839ec7cbcecf34e2d47b3c764417d")}[a.lane]
-        obs=state["arms"]["candidate"]["wire"]
-        require((obs["bytes"],obs["sha256"])==expected,"MR maximal-run wire changed")
-        require(state["arms"]["xz-9e"]["wire"]["bytes"]==2751892 and state["arms"]["xz-9e"]["wire"]["sha256"]=="7f493be80e17e02b14d386205cb80b03924973a690a6d04910080a3843160ab8","MR xz wire changed")
-        state["prior_wire_identity_reproduced"]=True;save()
+    for name,key in (("candidate",a.lane),("xz-9e","xz-9e")):
+        obs=state["arms"][name]["wire"]
+        require((obs["bytes"],obs["sha256"])==frozen[key],"prior wire changed "+name)
+    state["prior_wire_identity_reproduced"]=True;save()
     for ref in refs:
         delta=state["arms"]["candidate"]["wire"]["bytes"]-state["arms"][ref]["wire"]["bytes"]
         state["comparisons"][ref]={"wire_delta_bytes":delta,"ruling":"BYTE_REGRESSION" if delta>0 else "BYTE_FEASIBLE_PENDING_DECODE"};save()
