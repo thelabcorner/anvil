@@ -1,0 +1,51 @@
+name: ANVIL A94 — independent evidence audit
+run-name: A94 audit — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        description: Unique audit label
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a94-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [a70, a92]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e7b5b1f6302def5cfea7a0b6c0d9d1c718fa5658
+          persist-credentials: false
+      - name: Reconcile archived evidence independently
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUDIT_GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = e7b5b1f6302def5cfea7a0b6c0d9d1c718fa5658
+          sha256sum tools/a94_independent_evidence_audit.py > evidence/auditor-sha256.txt
+          python3 -u tools/a94_independent_evidence_audit.py --group "$AUDIT_GROUP" --out evidence 2>&1 | tee evidence/audit.log
+      - name: Retain audit and failure evidence
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: a94-audit-${{ matrix.group }}-${{ github.run_id }}
+          path: |
+            evidence/*.json
+            evidence/*.log
+            evidence/*.txt
+          if-no-files-found: error
+          retention-days: 30
