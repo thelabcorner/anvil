@@ -1,0 +1,127 @@
+name: ANVIL A92 — parallel Pareto discovery
+run-name: A92 discovery — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Unique manually requested campaign label
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: anvil-a92-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        include:
+          - {lane: profile, file: dickens}
+          - {lane: profile, file: mr}
+          - {lane: route, file: dickens}
+          - {lane: route, file: mr}
+          - {lane: representation, file: mozilla}
+          - {lane: representation, file: nci}
+          - {lane: arithmetic, file: scalar}
+    env:
+      LANE: ${{ matrix.lane }}
+      FILE: ${{ matrix.file }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      CAMPAIGN: 8c4a41943a6998e147894aebe86700796cd3895c
+      A90: 21eedb5ebe764e6e0e73247c744606d27b88cd25
+    steps:
+      - name: Initialize and freeze campaign evidence
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "lane=$LANE" "file=$FILE" "campaign=$CAMPAIGN" "baseline=$BASE" "support=$SUPPORT" "a90=$A90" > "$OUT/dispatch.txt"
+          date +%s > "$OUT/start.epoch"
+      - uses: actions/checkout@v4
+        with:
+          ref: 8c4a41943a6998e147894aebe86700796cd3895c
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane != 'arithmetic'
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane != 'arithmetic'
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.lane == 'arithmetic'
+        with:
+          ref: 21eedb5ebe764e6e0e73247c744606d27b88cd25
+          path: arithmetic
+          persist-credentials: false
+      - name: Hosted dependencies and pinned source provenance
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          cp campaign/docs/A92-PARALLEL-PARETO-DISCOVERY-PREREG.md "$OUT/"
+          if [ "$LANE" = arithmetic ]; then
+            test "$(git -C arithmetic rev-parse HEAD)" = "$A90"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang-18 binutils
+            sha256sum arithmetic/prototypes/a90_exact_division_scalar.cpp > "$OUT/source-sha256.txt"
+          else
+            test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+            test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+            for f in tools/paired_bench.py tools/gha_fetch_corpus.py src/anvil.cpp CMakeLists.txt; do cmp "baseline/$f" "support/$f"; done
+            echo '9a42bf80f6a35bbec61f191a40daf416652e1ee9c35fd7461c5de13755209b08  support/tools/paired_bench.py' | sha256sum -c -
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build libbrotli-dev libzstd-dev zstd xz-utils time util-linux valgrind
+            sha256sum baseline/src/anvil.cpp support/tools/paired_bench.py support/tools/a70_paired_capture.py campaign/tools/a92_parallel_discovery.py > "$OUT/source-sha256.txt"
+          fi
+          { uname -a; lscpu; clang++-18 --version; python3 --version; } > "$OUT/environment.txt"
+      - name: Compile frozen scalar bridge and execute exactness tests
+        if: matrix.lane == 'arithmetic'
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          clang++-18 -std=c++17 -O3 -Wall -Wextra arithmetic/prototypes/a90_exact_division_scalar.cpp -o "$OUT/a90-proof"
+          clang++-18 -std=c++17 -O3 -S arithmetic/prototypes/a90_exact_division_scalar.cpp -o "$OUT/a90-proof.s"
+          objdump -d "$OUT/a90-proof" > "$OUT/a90-disassembly.txt"
+          "$OUT/a90-proof" | tee "$OUT/a90-proof.txt"
+          python3 -m unittest discover -s arithmetic/tests -p 'test_a90*.py' -v 2>&1 | tee "$OUT/a90-tests.log"
+      - name: Build frozen codec (Release with symbols)
+        if: matrix.lane != 'arithmetic'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          cmake -S baseline -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build build --parallel 4 --target anvil brotli_lw
+          cp build/compile_commands.json "$OUT/"
+          sha256sum build/anvil build/brotli_lw > "$OUT/binary-sha256.txt"
+          { wc -c build/anvil build/brotli_lw; ldd build/anvil; } > "$OUT/binary-footprint.txt"
+          { zstd --version; xz --version; dpkg-query -W libbrotli-dev libzstd-dev; } > "$OUT/reference-versions.txt"
+      - name: Execute bounded independent discovery screen
+        if: matrix.lane != 'arithmetic'
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 1200 - $(date +%s) ))
+          test "$remaining" -gt 0
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a92_parallel_discovery.py --lane "$LANE" --file "$FILE" --base baseline --support support --build build --out "$OUT" 2>&1 | tee "$OUT/discovery.log"
+      - name: Retain completed and partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a92-${{ matrix.lane }}-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
