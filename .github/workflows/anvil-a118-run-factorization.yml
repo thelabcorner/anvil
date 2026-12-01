@@ -1,0 +1,103 @@
+name: ANVIL A118 — maximal run factorization
+run-name: A118 maximal run factorization — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+        description: Unique manual research label
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: anvil-a118-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  scout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        file: [mr, x-ray, xml, reymont, samba, sao, ooffice]
+    env:
+      FILE: ${{ matrix.file }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      LOCK: b56ea8cb2028a07f4272f6676e12588f215f765c
+      CAMPAIGN: c902704fd47da097d99ff011b2bc5a5ec671268d
+    steps:
+      - name: Initialize immutable scope and budget
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          date +%s > "$OUT/start.epoch"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "file=$FILE" "base=$BASE" "support=$SUPPORT" "lock=$LOCK" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: c902704fd47da097d99ff011b2bc5a5ec671268d
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b56ea8cb2028a07f4272f6676e12588f215f765c
+          path: lock
+          persist-credentials: false
+      - name: Verify immutable sources and prepare build
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+          test "$(git -C lock rev-parse HEAD)" = "$LOCK"
+          test "$(git -C baseline rev-parse HEAD:src/anvil.cpp)" = 08ce25f2dc8591c19dccdc35b40deb560a972ce2
+          test "$(git -C campaign rev-parse HEAD:prototypes/a102_external_slack.cpp)" = 750df5f0e2742071980697e27995b777e4f6ecb3
+          cmp baseline/tools/gha_fetch_corpus.py support/tools/gha_fetch_corpus.py
+          cp campaign/docs/A118-MAXIMAL-RUN-FACTORIZATION-PREREG.md "$OUT/"
+          cp lock/tests/reference-locks/a98-high-ratio-v1.json "$OUT/reference-lock.json"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 libbrotli-dev libzstd-dev
+          { uname -a; lscpu; clang++-18 --version; python3 --version; } > "$OUT/environment.txt"
+          sha256sum baseline/src/anvil.cpp baseline/third_party/libsais/src/libsais.c campaign/prototypes/a102_external_slack.cpp campaign/prototypes/a107_fused_decoder.c campaign/prototypes/a113_region_models.cpp campaign/prototypes/a118_run_head_factorization.cpp campaign/tools/a118_run_factorization_scout.py "$OUT/reference-lock.json" > "$OUT/sources.txt"
+      - name: Build unchanged regional control and maximal-run prototype
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          inc=(-I baseline/third_party/libsais/include)
+          clang-18 -O3 -DNDEBUG "${inc[@]}" -c baseline/third_party/libsais/src/libsais.c -o build/libsais.o
+          clang++-18 -std=c++20 -O3 -DNDEBUG -DANVIL_HAVE_LIBSAIS=1 -I baseline/src "${inc[@]}" campaign/prototypes/a113_region_models.cpp build/libsais.o -o build/a113
+          clang++-18 -std=c++20 -O3 -DNDEBUG -DANVIL_HAVE_LIBSAIS=1 -I baseline/src "${inc[@]}" campaign/prototypes/a118_run_head_factorization.cpp build/libsais.o -o build/a118
+          sha256sum build/a113 build/a118 build/libsais.o > "$OUT/binaries.txt"
+      - name: Verify three complete run-representation arms
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 1200 - $(date +%s) ))
+          test "$remaining" -gt 0
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a118_run_factorization_scout.py --file "$FILE" --build build --support support --lock "$OUT/reference-lock.json" --out "$OUT" --budget-seconds "$remaining" 2>&1 | tee "$OUT/scout.log"
+      - name: Preserve completed and partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a118-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
