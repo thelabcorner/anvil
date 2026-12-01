@@ -23,7 +23,7 @@ jobs:
     env:
       LANE: ${{ matrix.lane }}
       A70_ROOT: ${{ github.workspace }}/a70
-      CAMPAIGN: ebfc5a1b20a188422537f790b0e72a54c630172b
+      CAMPAIGN: 0844439b162dd60d7e4d52bd63bdb2b34e1f3603
       SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         if: matrix.lane == 'cross-codec'
         with:
-          ref: ebfc5a1b20a188422537f790b0e72a54c630172b
+          ref: 0844439b162dd60d7e4d52bd63bdb2b34e1f3603
           path: campaign
           persist-credentials: false
       - name: Verify immutable protocol identities and execute acceptance tests
