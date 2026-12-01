@@ -124,7 +124,7 @@ jobs:
           set -euo pipefail
           remaining=$(( $(cat "$OUT/start.epoch") + 2100 - $(date +%s) ))
           test "$remaining" -gt 0
-          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a120_run_decoder_scout.py --file "$FILE" --lane "$LANE" --source-lock "$OUT/source-lock.json" --build build --support support --capture capture --lock "$OUT/reference-lock.json" --out "$OUT" --budget-seconds "$remaining" 2>&1 | tee "$OUT/scout.log"
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a124_external_source_transfer.py --file "$FILE" --lane "$LANE" --source-lock "$OUT/source-lock.json" --build build --support support --capture capture --lock "$OUT/reference-lock.json" --out "$OUT" --budget-seconds "$remaining" 2>&1 | tee "$OUT/scout.log"
       - name: Preserve completed and partial evidence
         if: always()
         timeout-minutes: 4
