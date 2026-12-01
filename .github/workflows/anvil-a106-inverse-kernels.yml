@@ -1,0 +1,119 @@
+name: ANVIL A106 — exact inverse reconstruction kernels
+run-name: A106 inverse kernels — ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: string
+        required: true
+        description: Unique manual research label
+permissions:
+  contents: read
+concurrency:
+  group: anvil-a106-${{ inputs.label }}
+  cancel-in-progress: false
+jobs:
+  scout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        lane: [tagged8, wide16]
+        file: [dickens, mr, osdb, x-ray]
+    env:
+      LANE: ${{ matrix.lane }}
+      FILE: ${{ matrix.file }}
+      OUT: ${{ github.workspace }}/evidence
+      BASE: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+      SUPPORT: 407d84502471cf02c524862b6850f85900ffcfad
+      CAMPAIGN: a94214d4a468de78f5c46ac50ac6da2eafbf5512
+    steps:
+      - name: Initialize experiment budget and identities
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          date +%s > "$OUT/start.epoch"
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_SHA" "lane=$LANE" "file=$FILE" "base=$BASE" "support=$SUPPORT" "campaign=$CAMPAIGN" > "$OUT/dispatch.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: a94214d4a468de78f5c46ac50ac6da2eafbf5512
+          path: campaign
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c5eeb9e570b1e1162cbff98d29e0a978edeca92
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 407d84502471cf02c524862b6850f85900ffcfad
+          path: support
+          persist-credentials: false
+      - name: Verify immutable inputs and dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git -C campaign rev-parse HEAD)" = "$CAMPAIGN"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASE"
+          test "$(git -C support rev-parse HEAD)" = "$SUPPORT"
+          test "$(git -C baseline rev-parse HEAD:src/anvil.cpp)" = 08ce25f2dc8591c19dccdc35b40deb560a972ce2
+          test "$(git -C campaign rev-parse HEAD:prototypes/a102_external_slack.cpp)" = 750df5f0e2742071980697e27995b777e4f6ecb3
+          cmp baseline/tools/gha_fetch_corpus.py support/tools/gha_fetch_corpus.py
+          echo '9a42bf80f6a35bbec61f191a40daf416652e1ee9c35fd7461c5de13755209b08  support/tools/paired_bench.py' | sha256sum -c -
+          cp campaign/docs/A106-EXACT-INVERSE-KERNELS-PREREG.md "$OUT/"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev libbrotli-dev libzstd-dev time util-linux
+          { uname -a; lscpu; clang++-18 --version; python3 --version; } > "$OUT/environment.txt"
+          sha256sum baseline/src/anvil.cpp baseline/third_party/libsais/src/libsais.c baseline/third_party/libsais/include/libsais.h campaign/prototypes/a102_external_slack.cpp campaign/prototypes/a106_inverse_kernel.c campaign/prototypes/a106_experimental_codec.cpp campaign/prototypes/a106_inverse_differential.cpp campaign/tools/a106_inverse_kernel_scout.py support/tools/paired_bench.py support/tools/a70_paired_capture.py > "$OUT/sources.txt"
+      - name: Actual-source sanitizer differential gate
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          if [ "$LANE" = tagged8 ]; then
+            defs=(-DA106_TAGGED=1 -DA106_LANES=8)
+          elif [ "$LANE" = wide16 ]; then
+            defs=(-DA106_LANES=16)
+          else
+            exit 1
+          fi
+          flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+          inc=(-I baseline/third_party/libsais/include -I baseline/third_party/libsais/src)
+          clang-18 -std=c11 "${flags[@]}" "${defs[@]}" "${inc[@]}" -c campaign/prototypes/a106_inverse_kernel.c -o build/kernel-sanitized.o
+          clang++-18 -std=c++20 "${flags[@]}" "${inc[@]}" campaign/prototypes/a106_inverse_differential.cpp build/kernel-sanitized.o -o build/a106-differential
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 build/a106-differential 2>&1 | tee "$OUT/differential.log"
+          grep '^A106_DIFFERENTIAL_PASS ' "$OUT/differential.log"
+      - name: Build frozen A102 and independent inverse candidate
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = tagged8 ]; then
+            defs=(-DA106_TAGGED=1 -DA106_LANES=8)
+          else
+            defs=(-DA106_LANES=16)
+          fi
+          inc=(-I baseline/third_party/libsais/include -I baseline/third_party/libsais/src)
+          clang-18 -O3 -DNDEBUG "${inc[@]}" -c baseline/third_party/libsais/src/libsais.c -o build/libsais-control.o
+          clang-18 -O3 -DNDEBUG "${inc[@]}" "${defs[@]}" -DA106_REPORT=1 -c campaign/prototypes/a106_inverse_kernel.c -o build/libsais-candidate.o
+          clang++-18 -std=c++20 -O3 -DNDEBUG -DANVIL_HAVE_LIBSAIS=1 -I baseline/src "${inc[@]}" campaign/prototypes/a102_external_slack.cpp build/libsais-control.o -o build/a102
+          clang++-18 -std=c++20 -O3 -DNDEBUG -DANVIL_HAVE_LIBSAIS=1 -I baseline/src "${inc[@]}" campaign/prototypes/a106_experimental_codec.cpp build/libsais-candidate.o -o build/a106
+          sha256sum build/a102 build/a106 build/libsais-control.o build/libsais-candidate.o > "$OUT/binaries.txt"
+          { wc -c build/a102 build/a106; ldd build/a102; ldd build/a106; } > "$OUT/footprint.txt"
+      - name: Exact-wire causal decode and memory comparison
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          remaining=$(( $(cat "$OUT/start.epoch") + 1500 - $(date +%s) ))
+          test "$remaining" -gt 0
+          timeout --signal=TERM --kill-after=10s "${remaining}s" python3 -u campaign/tools/a106_inverse_kernel_scout.py --file "$FILE" --lane "$LANE" --build build --support support --out "$OUT" --budget-seconds "$remaining" 2>&1 | tee "$OUT/scout.log"
+      - name: Preserve complete and partial evidence
+        if: always()
+        timeout-minutes: 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: a106-${{ matrix.lane }}-${{ matrix.file }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
