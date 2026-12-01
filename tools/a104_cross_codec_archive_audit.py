@@ -150,7 +150,7 @@ def expected_command(group,file,cap,name,phase,output,lock):
         if group=="a103" and phase=="encode":cmd.append(str(cap))
     else:
         spec=lock["references"][name][phase]
-        exe=ROOT/"build/brotli_lw" if name==REFS[0] else PurePosixPath("/usr/bin")/spec[0]
+        exe=(ROOT/"build/brotli_lw" if name==REFS[0] else PurePosixPath("/usr/local/bin/zstd") if name=="zstd-19" else PurePosixPath("/usr/bin/xz"))
         vals={"{input}":str(src),"{output}":str(output),"{original_bytes}":str(SOURCE[file][0])}
         cmd=[str(exe),*[vals.get(x,x) for x in spec[1:]]]
     return ["bash","-c",'exec "$@" > "$0"',str(output) if name=="xz-9e" else "/dev/null",*cmd]
