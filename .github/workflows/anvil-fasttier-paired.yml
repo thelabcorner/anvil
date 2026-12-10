@@ -1,0 +1,113 @@
+# Fast-tier S1 paired timing (design frozen in FASTTIER-S1-AMENDMENT-2026-12-10.md).
+# Manual-only, contents:read, SHA-pinned actions, always-upload artifacts.
+# Dev corpora only; sealed I-P untouched. Run ONLY after amendment merges.
+name: ANVIL fast-tier S1 paired timing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-fasttier-paired-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      OUT_DIR: ${{ github.workspace }}/fasttier-paired-results
+      BUILD_DIR: build-fasttier
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 cmake ninja-build libbrotli-dev libzstd-dev \
+            brotli xz-utils zstd python3 time util-linux
+
+      - name: Build anvil and brotli_lw
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build "$BUILD_DIR" --parallel 4 --target anvil brotli_lw
+          test -x "$BUILD_DIR/anvil" && test -x "$BUILD_DIR/brotli_lw"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "src_blob=$(git rev-parse "HEAD:src/anvil.cpp")"
+            echo "anvil_sha256=$(sha256sum "$BUILD_DIR/anvil" | cut -d' ' -f1)"
+            echo "brotli_lw_sha256=$(sha256sum "$BUILD_DIR/brotli_lw" | cut -d' ' -f1)"
+            echo "candidate_argv=anvil c --parse=shape (CLI defaults otherwise)"
+            uname -a
+            lscpu | head -30
+            grep -m1 '^flags' /proc/cpuinfo || true
+            clang-18 --version | head -1
+            cmake --version | head -1
+            xz --version | head -1
+            brotli --version || true
+            zstd --version || true
+            python3 --version
+            taskset -c 0 echo affinity-ok
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Correctness gate (roundtrip + bounded fuzz)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in generated.jsonl generated.json generated.log generated.sqlite; do
+            "$BUILD_DIR/anvil" verify "tests/corpus/$f" --parse=shape --quiet || exit 1
+          done
+          python3 tests/fuzz.py --exe "$BUILD_DIR/anvil" --cases 50 | tee "$OUT_DIR/fuzz.txt"
+
+      - name: Paired timing (A/A null, then candidate vs q1 and q4)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/fasttier_paired.py --self-test | tee "$OUT_DIR/paired-selftest.txt"
+          python3 tools/fasttier_paired.py \
+            --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
+            --workdir "$OUT_DIR/work" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --out "$OUT_DIR/paired-results.json"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL fast-tier S1 paired timing"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- config: single fixed \`--parse=shape\`; epsilons frozen in FASTTIER-S1-AMENDMENT"
+            echo "- dev corpora only; sealed I-P untouched; no held-out claim from this stage"
+            if [ -f "$OUT_DIR/paired-results.json" ]; then
+              echo '```json'; python3 -c "import json;d=json.load(open('$OUT_DIR/paired-results.json'));print(json.dumps(d['pairs'],indent=2)[:6000])"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-fasttier-paired-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30
