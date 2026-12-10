@@ -1,0 +1,104 @@
+# Sparse-fast G0.5 work oracle (decision-only scout; frozen in
+# docs/swarm-2026-10-02/SPARSEFAST-G05-AMENDMENT-2026-12-10.md).
+# Manual-only, contents:read, SHA-pinned actions, always-upload artifacts.
+# Dev corpora only; sealed I-P never opened.
+name: ANVIL Sparse-fast G0.5 work oracle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-sparsefast-g05-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  g05:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OUT_DIR: ${{ github.workspace }}/sparsefast-g05-results
+      BUILD_DIR: build-sparsefast
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 cmake ninja-build libbrotli-dev libzstd-dev \
+            brotli xz-utils zstd python3 util-linux
+
+      - name: Build anvil
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build "$BUILD_DIR" --parallel 4 --target anvil
+          test -x "$BUILD_DIR/anvil"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "src_blob=$(git rev-parse "HEAD:src/anvil.cpp")"
+            echo "driver_sha256=$(sha256sum tools/sparsefast_g05.py | cut -d' ' -f1)"
+            echo "anvil_sha256=$(sha256sum "$BUILD_DIR/anvil" | cut -d' ' -f1)"
+            echo "config=anvil c --parse=sparse --entropy=rans --block=262144 --quiet vs brotli -q 1"
+            uname -a
+            lscpu | head -30
+            grep -m1 '^flags' /proc/cpuinfo || true
+            clang-18 --version | head -1
+            cmake --version | head -1
+            xz --version | head -1
+            brotli --version || true
+            zstd --version || true
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Run G0.5 work oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/sparsefast_g05.py --self-test | tee "$OUT_DIR/g05-selftest.txt"
+          python3 tools/sparsefast_g05.py \
+            --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
+            --workdir "$OUT_DIR/work" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --out "$OUT_DIR/g05-results.json"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL Sparse-fast G0.5 work oracle"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- stop rule: geo encode/decode ratio > 2.0x vs Brotli q1 (aggregated)"
+            echo "- decision-only scout; sealed I-P untouched"
+            if [ -f "$OUT_DIR/g05-results.json" ]; then
+              echo '```json'; cat "$OUT_DIR/g05-results.json"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-sparsefast-g05-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30
