@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            brotli xz-utils gzip curl python3 git
+            brotli xz-utils gzip curl python3 git libbrotli-dev cmake ninja-build clang-18
           command -v cargo >/dev/null 2>&1 || {
             echo "cargo missing; installing stable rustup toolchain"
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
@@ -79,6 +79,19 @@ jobs:
             uname -a
           } | tee "$OUT_DIR/provenance.txt"
 
+      - name: Build brotli_lw dual-bar helper (q11/lgwin30)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-q7s0 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build build-q7s0 --parallel 4 --target brotli_lw
+          test -x build-q7s0/brotli_lw
+          echo "brotli_lw_sha256=$(sha256sum build-q7s0/brotli_lw | cut -d' ' -f1)" | tee -a "$OUT_DIR/provenance.txt"
+
       - name: Run S0 oracle (byte-only)
         shell: bash
         run: |
@@ -86,6 +99,7 @@ jobs:
           python3 tools/q7_s0.py --self-test | tee "$OUT_DIR/q7-selftest.txt"
           python3 tools/q7_s0.py \
             --preflate "$OUT_DIR/preflate_bin" \
+            --brotli-lw "$GITHUB_WORKSPACE/build-q7s0/brotli_lw" \
             --workdir "$OUT_DIR/work" \
             --repo-root "$GITHUB_WORKSPACE" \
             --out "$OUT_DIR/s0.json"

@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SILESIA_MOZILLA_URL = "https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/mozilla"
+SILESIA_MOZILLA_URL = "https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/mozilla.zip"
 
 
 def sha256_file(p: Path) -> str:
@@ -44,7 +44,7 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
-def dual_bar_sizes(plain: Path, work: Path, name: str):
+def dual_bar_sizes(plain: Path, work: Path, name: str, brotli_lw: str):
     out = {}
     xz_path = work / f"{name}.xz"
     cp = subprocess.run(["xz", "-9e", "-c", str(plain)], capture_output=True)
@@ -52,21 +52,20 @@ def dual_bar_sizes(plain: Path, work: Path, name: str):
         xz_path.write_bytes(cp.stdout)
         out["xz9e_bytes"] = xz_path.stat().st_size
     br_path = work / f"{name}.br"
-    cp = subprocess.run(["brotli", "-q", "11", "--lgwin", "30", "-c", str(plain)], capture_output=True)
-    if cp.returncode == 0:
-        br_path.write_bytes(cp.stdout)
+    cp = subprocess.run([brotli_lw, "c", str(plain), str(br_path)], capture_output=True)
+    if cp.returncode == 0 and br_path.exists():
         out["brotli_q11_lgwin30_bytes"] = br_path.stat().st_size
     return out
 
 
-def measure(preflate: str, work: Path, name: str, container: Path, plaintext: Path):
+def measure(preflate: str, work: Path, name: str, container: Path, plaintext: Path, brotli_lw: str):
     # preflate_util interface (v0.7.6 util/src/main.rs): single positional
     # input file/dir, prints per-file stats + cumulative totals line
     # `total seen ratio <zstd>:<baseline>:<deflate> <pct>`; verify=true
     # recreates and assert_eq_array panics on mismatch (exit != 0).
     rec = {"source": name, "container_bytes": container.stat().st_size,
            "container_sha256": sha256_file(container)}
-    cp = run([preflate, str(container)])
+    cp = run([preflate, "--baseline", str(container)])
     rec["preflate_rc"] = cp.returncode
     rec["preflate_stdout_tail"] = (cp.stdout or "")[-600:]
     rec["preflate_stderr_tail"] = (cp.stderr or "")[-300:]
@@ -84,7 +83,7 @@ def measure(preflate: str, work: Path, name: str, container: Path, plaintext: Pa
         rec["zstd_baseline_size"] = None
         rec["prize_bytes"] = None
         rec["replay_lossless"] = False
-    rec.update(dual_bar_sizes(plaintext, work, name))
+    rec.update(dual_bar_sizes(plaintext, work, name, brotli_lw))
     bars = [rec.get("xz9e_bytes"), rec.get("brotli_q11_lgwin30_bytes")]
     bars = [b for b in bars if b is not None]
     rec["best_dual_bar_bytes"] = min(bars) if bars else None
@@ -103,6 +102,7 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--preflate")
+    ap.add_argument("--brotli-lw")
     ap.add_argument("--workdir")
     ap.add_argument("--out")
     ap.add_argument("--repo-root", default=".")
@@ -110,14 +110,15 @@ def main() -> int:
     args = ap.parse_args()
     if args.self_test:
         return self_test()
-    if not (args.preflate and args.workdir and args.out):
-        ap.error("--preflate, --workdir and --out required unless --self-test")
+    if not (args.preflate and args.brotli_lw and args.workdir and args.out):
+        ap.error("--preflate, --brotli-lw, --workdir and --out required unless --self-test")
     repo = Path(args.repo_root).resolve()
     work = Path(args.workdir)
     work.mkdir(parents=True, exist_ok=True)
     versions = {}
+    versions["brotli_lw_sha256"] = sha256_file(Path(args.brotli_lw)) if Path(args.brotli_lw).exists() else None
     for label, cmd in [("preflate_help_rc", None), ("xz", ["xz", "--version"]),
-                       ("brotli", ["brotli", "--version"]), ("gzip", ["gzip", "--version"])]:
+                       ("gzip", ["gzip", "--version"]) ]:
         if cmd:
             cp = run(cmd)
             versions[label] = (cp.stdout or cp.stderr or "").strip().splitlines()[0:1]
@@ -128,17 +129,25 @@ def main() -> int:
     for level in (6, 9):
         cont = work / f"fixture-gz{level}.gz"
         cont.write_bytes(gzip.compress(plain.read_bytes(), compresslevel=level, mtime=0))
-        sources.append(measure(args.preflate, work, f"fixture-gz{level}", cont, plain))
+        sources.append(measure(args.preflate, work, f"fixture-gz{level}", cont, plain, args.brotli_lw))
     # Consumed canonical source: Silesia mozilla (pinned size+MD5, fail closed).
     want_size, want_md5 = mozilla_pin(repo)
     moz = work / "mozilla"
-    cp = run(["curl", "-fL", "-o", str(moz), SILESIA_MOZILLA_URL])
-    pin_ok = cp.returncode == 0 and moz.exists() and moz.stat().st_size == want_size \
-        and md5_file(moz) == want_md5
+    moz_zip = work / "mozilla.zip"
+    cp = run(["curl", "-fL", "-o", str(moz_zip), SILESIA_MOZILLA_URL])
+    pin_ok = False
+    if cp.returncode == 0 and moz_zip.exists():
+        import zipfile
+        try:
+            with zipfile.ZipFile(moz_zip) as zf:
+                moz.write_bytes(zf.read("mozilla"))
+            pin_ok = moz.stat().st_size == want_size and md5_file(moz) == want_md5
+        except Exception:  # noqa: BLE001 - fail closed below via pin_ok
+            pin_ok = False
     moz_rec = {"source": "silesia-mozilla", "pin_ok": pin_ok,
                "expected_bytes": want_size, "expected_md5": want_md5}
     if pin_ok:
-        moz_rec.update(measure(args.preflate, work, "silesia-mozilla", moz, moz))
+        moz_rec.update(measure(args.preflate, work, "silesia-mozilla", moz, moz, args.brotli_lw))
     sources.append(moz_rec)
     fixtures_ok = all(s.get("replay_lossless") for s in sources if s["source"].startswith("fixture"))
     prize_ok = any((s.get("prize_bytes") or 0) > 0
