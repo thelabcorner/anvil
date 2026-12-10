@@ -98,12 +98,12 @@ If either the Q1a tool or fixture-emitter bytes change while publishing:
 | path | SHA-256 | prospective Git blob |
 |---|---|---|
 | `prototypes/swarm-2026-10-02/q2-parity/q2_arms.py` | `f527ae7206327386918a05bb0c494edb5e6291c67bd5e2432d536241403f8bf8` | `d6a090731c4eb2495487771a1e3c5fe581c436e5` |
-| `prototypes/swarm-2026-10-02/q2-parity/q2_factorial.py` | `841f861d96b03de894654d47425351cf6f3e6fbf944cdcd01a7d4ffede898f07` | `2d2a73062b80a337f79143e766c7936ba6fb5777` |
+| `prototypes/swarm-2026-10-02/q2-parity/q2_factorial.py` | `c0b2e165e73b89641719fe1ffcf4cec64782a7518ba7d97bb3c5b215d6148069` | `31c430cc149774ce3a1562ff0f96ed76fbd532c6` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_collect.py` | `b9b1d2e93dc61eebcbe8066a12d7838c450cc72654f1900ea4f692d7c0e81dc7` | `2a0b58da023bf3b84f9e76b756e0bcd75bfa6b7f` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_brotli_geom.cpp` | `6ff05fdf8ca5c3fe14997505edc2a5affa4b6a73cccf22d541c6960c41804cb1` | `65e05514415afb663b43bf9a9cafa35c7780d68a` |
-| `prototypes/swarm-2026-10-02/q2-parity/anvil-q2-parity.DRAFT.yml` | `1fadf1bff755f434441a48de88d0d3d3583ab2d4815dd62734c2f6b6197c6503` | `8fd9c0d3a94ef3be63f2bfa8f46febd67be3eb18` |
+| `prototypes/swarm-2026-10-02/q2-parity/anvil-q2-parity.DRAFT.yml` | `83dc2373f5e34e1e05d8d557539aa8eff5547995dffdb0443a2cd3b565fbe20d` | `905546a63e9d86301d39095120c2ab0cece3f8d4` |
 | `prototypes/swarm-2026-10-02/q2-parity/README.md` | `d56b05949e34b4079bb6dcb583c04db668b85380d52c3c02e927fa9ff077179b` | `4c5a50fbaac54da31de91116cc94cd4d9a165b07` |
-| `docs/swarm-2026-10-02/Q2-PARITY-PLAN-SPACE-BUNNY.md` | `247f41f177fdd27b1d4a72650a073fe3d710968074559f69d7f29eb0abee3dc3` | `db0a17dae25557492c772bdfd1427411d64bad8c` |
+| `docs/swarm-2026-10-02/Q2-PARITY-PLAN-SPACE-BUNNY.md` | `3dd817668b82a6016bcccc907ca5bf89b231cfba326f156ee30b2820607f98bf` | `bd36debbe820a2f764620bc432d8bfe20efe2c6d` |
 
 ### 4.2 Workflow install mapping
 
@@ -142,6 +142,11 @@ Do not interpret or continue Q2 if:
 - any frontier class leaks into emitted artifacts.
 
 G-S failure is **BASELINE-VOID**, not a codec result.
+G-S failure is **BASELINE-VOID**, not a codec result.
+
+### 4.4 Q2 re-freeze (2026-12-10)
+
+The original prospective blobs for `q2_factorial.py` (`2d2a7306…`), the draft workflow (`8fd9c0d3…`), and the plan (`db0a17da…`) were found in no local commit, worktree copy, or remote branch; neither the committed HEAD lineage nor the dirty worktree matched them. The bundle is therefore re-frozen from the reviewed worktree candidate bytes above (unchanged files keep their original anchors). Adjudicated repairs, accepted as fail-closed and non-loosening: (a) the factorial/literature residual now derives `reference_producer_pinned` at runtime from collector-emitted rows (all R1/R3 rows pinned to one 40-hex producer SHA) instead of a hard-coded constant; (b) the workflow completes the ANVIL 2×2 before the optional pinned-Brotli leg and withholds `D_ref` only on reference-leg failure. Base re-pin for current `main`: `PUBLIC_BASE_SHA=2b9074248a3e9090e5fb2502dd4d0c0150c03493`, `BASE_SRC_ANVIL_BLOB=08ce25f2dc8591c19dccdc35b40deb560a972ce2`; the other five `BASE_*_BLOB` values were verified byte-identical on current `main`. Prerequisite Gate A evidence: Q1a-XRUN runs 37694740386 and 48509226485 (artifact 16385054944), manifest `feaa7848…`, summary `112add22…`; failed run 37694602749 remains classified failed. Q2 remains byte-only: no timing, epsilon, materiality, frontier, or promotion claim may be derived from it.
 
 ---
 
