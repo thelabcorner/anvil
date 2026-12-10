@@ -1,0 +1,79 @@
+# Gate B acquisition verification: fetch + SHA-256 verify + inventory ONLY.
+# Zero codec encode/decode/timing. Lock: docs/swarm-2026-10-02/GATEB-ACQUISITION-LOCK.json
+# Manual-only, contents:read, SHA-pinned actions, always-upload manifest.
+name: ANVIL Gate B acquisition verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-acquire-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-results
+      WORK_DIR: ${{ github.workspace }}/gateb-subjects
+      LOCK: docs/swarm-2026-10-02/GATEB-ACQUISITION-LOCK.json
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Provenance + lock identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR" "$WORK_DIR"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "lock_blob=$(git rev-parse "HEAD:$LOCK")"
+            echo "lock_sha256=$(sha256sum "$LOCK" | cut -d' ' -f1)"
+            uname -a
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Fetch, verify pins, inventory (zero codec)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_inventory.py --self-test | tee "$OUT_DIR/gateb-selftest.txt"
+          python3 tools/gateb_inventory.py \
+            --lock "$LOCK" \
+            --corpus-manifest tests/corpus/CHECKSUMS.txt \
+            --workdir "$WORK_DIR" \
+            --out "$OUT_DIR/inventory.json"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL Gate B acquisition verification"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- lock: \`$LOCK\`"
+            echo "- zero codec evaluation; promotion_authoritative=false until Gate B passes"
+            if [ -f "$OUT_DIR/inventory.json" ]; then
+              echo '```json'; cat "$OUT_DIR/inventory.json"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-acquire-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30
