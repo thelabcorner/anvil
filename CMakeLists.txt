@@ -44,6 +44,7 @@ if(NOT MSVC)
     src/pivco/src/pivco_cpu.c
     src/pivco/src/pivco_huffman.c
     src/pivco/src/pivco_instrumentation.c
+    src/pivco/src/pivco_nph.c
     src/pivco/src/pivco_prof.c
     src/pivco/src/shake_lengths.c
     src/pivco/src/traditional_huffman.c
