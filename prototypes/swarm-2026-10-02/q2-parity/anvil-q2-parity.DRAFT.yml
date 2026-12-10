@@ -65,7 +65,7 @@ jobs:
       BROTLI_SHA: ed738e842d2fbdf2d6459e39267a633c4a9b2f5d  # official v1.1.0 release commit
       # Full public base SHA on the sanitised mirror (i10-aux-unbwt). Changed paths are
       # compared against THIS commit, not against HEAD~1.
-      PUBLIC_BASE_SHA: 2b9074248a3e9090e5fb2502dd4d0c0150c03493
+      PUBLIC_BASE_SHA: d8e3fc097fabf2950f4c4c72303bf77b382c7c21
       # Coordinator-validated git BLOB object ids for the measurement-critical production and
       # evidence files. These are git blob ids, not file digests.
       BASE_SRC_ANVIL_BLOB: 08ce25f2dc8591c19dccdc35b40deb560a972ce2
@@ -272,14 +272,18 @@ jobs:
           # Class-A geometry) on the tracked stratum-A files only and requires byte identity
           # with the frozen per-file candidate bytes. Build-output slots are excluded by
           # construction, so a fresh Linux binary can never satisfy or fail this gate.
-          python3 q2_collect.py \
+          if ! python3 q2_collect.py \
             --corpus "$CORPUS_DIR" \
             --frozen-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
             --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
             --out "$OUT_DIR/g-s-preflight-rows.jsonl" \
             --work "$RUNNER_TEMP/q2-work-preflight" \
             --preflight-only \
-            --execute
+            --execute; then
+            echo "::error::BASELINE-VOID -- G-S collect/preflight failed at the substrate identity gate (G-B); geometry contrasts are WITHHELD and the geometry arms are not run."
+            echo "BASELINE-VOID" > "$OUT_DIR/verdict.txt"
+            exit 2
+          fi
           # Fail closed. Non-zero => G-S did not pass => geometry contrasts are WITHHELD and
           # the expensive geometry arms are never spent.
           if ! python3 q2_factorial.py \
