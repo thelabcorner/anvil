@@ -214,11 +214,11 @@ jobs:
           python3 q2_arms.py --check-env
           # Fail-closed population derivation: the 13 frozen files, NOT all of CHECKSUMS.
           python3 q2_arms.py --population-report \
-            --plan "$CORPUS_DIR" --frozen-suite "$FROZEN_SUITE" \
+            --plan "$CORPUS_DIR" --frozen-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
             | tee "$OUT_DIR/population-report.json"
           python3 q2_factorial.py --self-test
           python3 q2_arms.py --emit-retained-map  > "$OUT_DIR/retained-config-argv-map.json"
-          python3 q2_arms.py --plan "$CORPUS_DIR" --frozen-suite "$FROZEN_SUITE" \
+          python3 q2_arms.py --plan "$CORPUS_DIR" --frozen-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
             --out "$OUT_DIR/arm-manifest.json"
 
       - name: Build anvil AND anvil_bench
@@ -274,7 +274,7 @@ jobs:
           # construction, so a fresh Linux binary can never satisfy or fail this gate.
           python3 q2_collect.py \
             --corpus "$CORPUS_DIR" \
-            --frozen-suite "$FROZEN_SUITE" \
+            --frozen-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
             --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
             --out "$OUT_DIR/g-s-preflight-rows.jsonl" \
             --work "$RUNNER_TEMP/q2-work-preflight" \
@@ -284,7 +284,7 @@ jobs:
           # the expensive geometry arms are never spent.
           if ! python3 q2_factorial.py \
                  --rows "$OUT_DIR/g-s-preflight-rows.jsonl" \
-                 --retained-suite "$FROZEN_SUITE" \
+                 --retained-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
                  --preflight-only \
                  --out "$OUT_DIR/g-s-preflight.json"; then
             echo "::error::BASELINE-VOID -- G0 on stratum A does not reproduce the retained per-file candidate bytes. Build, corpus bytes, or configuration identity has drifted. Geometry contrasts are WITHHELD and the geometry arms are not run."
@@ -299,7 +299,7 @@ jobs:
           cd "$PROTO"
           python3 q2_collect.py \
             --corpus "$CORPUS_DIR" \
-            --frozen-suite "$FROZEN_SUITE" \
+            --frozen-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
             --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
             --out "$OUT_DIR/rows.jsonl" \
             --manifest "$OUT_DIR/arm-manifest-executed.json" \
@@ -313,7 +313,7 @@ jobs:
           cd "$PROTO"
           python3 q2_factorial.py \
             --rows "$OUT_DIR/rows.jsonl" \
-            --retained-suite "$FROZEN_SUITE" \
+            --retained-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
             --out "$OUT_DIR/contrasts.json"
 
       - name: "OPTIONAL G-T: pinned Brotli same-job reference leg"
@@ -357,7 +357,7 @@ jobs:
             cd "$PROTO"
             python3 q2_collect.py \
               --corpus "$CORPUS_DIR" \
-              --frozen-suite "$FROZEN_SUITE" \
+              --frozen-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
               --helper "$OUT_DIR/q2_brotli_geom" \
               --out "$OUT_DIR/reference-rows.jsonl" \
               --work "$RUNNER_TEMP/q2-work-reference" \
@@ -367,7 +367,7 @@ jobs:
               > "$OUT_DIR/rows-with-reference.jsonl"
             python3 q2_factorial.py \
               --rows "$OUT_DIR/rows-with-reference.jsonl" \
-              --retained-suite "$FROZEN_SUITE" \
+              --retained-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
               --out "$OUT_DIR/reference-diagnostic-full.json"
             python3 - <<'PY'
             import json, os
