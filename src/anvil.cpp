@@ -4474,10 +4474,21 @@ std::vector<uint8_t> bwt_backend_encode(const std::vector<uint8_t>& in,const Opt
 // allocated. That removes c bytes from the decode peak at exactly ZERO wire
 // cost. Only the serial decode path may do this, so decompress() passes
 // nullptr when decode_threads>1.
+#ifdef ANVIL_STAGE_PROFILE
+// Q4b diagnostic counters (FASTLZ/Q4B amendments): compile-time only, no
+// wire/default effect when the flag is off. Boundaries in bwt_backend_decode:
+// index = header+aux-index parse, post = postcoder chain, lf = inverse walk,
+// total = whole function. Residual (total-index-post-lf) is caller overhead.
+static uint64_t g_stage_index_ns = 0, g_stage_post_ns = 0, g_stage_lf_ns = 0, g_stage_total_ns = 0, g_stage_calls = 0;
+#endif
 static std::vector<uint8_t> bwt_backend_decode(const uint8_t* p,size_t n,size_t expected,std::vector<uint8_t>* in_owner) {
     if(expected==0 || expected>static_cast<size_t>(std::numeric_limits<int32_t>::max())) throw std::runtime_error("bad BWT output size");
     const uint8_t* e=p+n;
     if(p>=e) throw std::runtime_error("truncated BWT backend header");
+#ifdef ANVIL_STAGE_PROFILE
+    auto _st_t0 = std::chrono::steady_clock::now();
+    (void)_st_t0;
+#endif
     const uint8_t* const payload_end=e; // one past this backend payload
 
     bool use_aux=false;
@@ -4516,6 +4527,10 @@ static std::vector<uint8_t> bwt_backend_decode(const uint8_t* p,size_t n,size_t 
         primary=static_cast<int32_t>(pv);
     }
 
+#ifdef ANVIL_STAGE_PROFILE
+    auto _st_t1 = std::chrono::steady_clock::now();
+    g_stage_index_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(_st_t1 - _st_t0).count();
+#endif
     std::vector<uint8_t> bwt;
     if(post==kBwtPostStaticMtf) {
         uint64_t tn=get_uvar(p,e); if(tn>uint64_t(e-p)) throw std::runtime_error("truncated BWT token stream");
@@ -4532,6 +4547,10 @@ static std::vector<uint8_t> bwt_backend_decode(const uint8_t* p,size_t n,size_t 
         bwt=bwt_qlfc_decode(p,static_cast<size_t>(e-p),expected,static_cast<uint64_t>(primary)); p=e;
     } else throw std::runtime_error("unknown BWT postcoder id");
     if(bwt.size()!=expected) throw std::runtime_error("BWT string size mismatch");
+#ifdef ANVIL_STAGE_PROFILE
+    auto _st_t2 = std::chrono::steady_clock::now();
+    g_stage_post_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(_st_t2 - _st_t1).count();
+#endif
 
     // I20-W4 lever L1 (release the compressed input): the block payload has
     // been fully consumed, so the compressed input that held it is dead. When
@@ -4552,6 +4571,9 @@ static std::vector<uint8_t> bwt_backend_decode(const uint8_t* p,size_t n,size_t 
     // the first byte is captured before the call and re-applied after it. The
     // result is byte-identical to the separate-buffer path under any
     // reordering the compiler chooses.
+#ifdef ANVIL_STAGE_PROFILE
+    auto _st_t3 = std::chrono::steady_clock::now();
+#endif
     const uint8_t bwt_first=bwt[0];
     std::vector<int32_t> tmp(expected+1);
     int32_t rc=use_aux
@@ -4559,6 +4581,14 @@ static std::vector<uint8_t> bwt_backend_decode(const uint8_t* p,size_t n,size_t 
         : libsais_unbwt(bwt.data(),bwt.data(),tmp.data(),static_cast<int32_t>(expected),nullptr,primary);
     if(rc!=0) throw std::runtime_error("libsais inverse BWT failed");
     bwt[expected-1]=bwt_first;
+#ifdef ANVIL_STAGE_PROFILE
+    {
+        auto _st_t4 = std::chrono::steady_clock::now();
+        g_stage_lf_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(_st_t4 - _st_t3).count();
+        g_stage_total_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(_st_t4 - _st_t0).count();
+        ++g_stage_calls;
+    }
+#endif
     return bwt;
 }
 #endif
@@ -5444,6 +5474,12 @@ static std::vector<uint8_t> decompress(std::vector<uint8_t> in,const Options& op
     if(!streaming) produced=out.size();
     if(produced!=total) throw std::runtime_error("size mismatch");
     if(!tail_checked && p!=e) throw std::runtime_error("trailing bytes after final block");
+#ifdef ANVIL_STAGE_PROFILE
+    std::fprintf(stderr, "STAGE_PROFILE index_ns=%llu post_ns=%llu lf_ns=%llu total_ns=%llu calls=%llu\n",
+                 (unsigned long long)g_stage_index_ns, (unsigned long long)g_stage_post_ns,
+                 (unsigned long long)g_stage_lf_ns, (unsigned long long)g_stage_total_ns,
+                 (unsigned long long)g_stage_calls);
+#endif
     return out;
 }
 

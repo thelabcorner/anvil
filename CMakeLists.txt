@@ -14,6 +14,11 @@ find_library(BROTLICOMMON_LIBRARY NAMES brotlicommon PATHS "${_TP}/lib")
 
 add_executable(anvil src/anvil.cpp)
 
+option(ANVIL_STAGE_PROFILE "Emit Q4b stage timers in BWT decode (diagnostic builds only)" OFF)
+if(ANVIL_STAGE_PROFILE)
+  add_compile_definitions(ANVIL_STAGE_PROFILE=1)
+endif()
+
 # Pinned Apache-2.0 PivCo-Huffman core vendored at commit
 # 16b48fcfcbd5cd71d945eb48e2702eec398bb36b (see FASTLZ-G0-AMENDMENT).
 # Structure mirrors upstream CMake: codec compiled once at the x86-64-v2
