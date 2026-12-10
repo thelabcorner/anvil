@@ -97,7 +97,7 @@ If either the Q1a tool or fixture-emitter bytes change while publishing:
 
 | path | SHA-256 | prospective Git blob |
 |---|---|---|
-| `prototypes/swarm-2026-10-02/q2-parity/q2_arms.py` | `f527ae7206327386918a05bb0c494edb5e6291c67bd5e2432d536241403f8bf8` | `d6a090731c4eb2495487771a1e3c5fe581c436e5` |
+| `prototypes/swarm-2026-10-02/q2-parity/q2_arms.py` | `ae950eb83008662cf94ce7062aa10d6ea28752ec3181f9a7466a07e8d412c5ac` | `8d7dc1bf387ea1a44306a045571fc98cc53deba2` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_factorial.py` | `c0b2e165e73b89641719fe1ffcf4cec64782a7518ba7d97bb3c5b215d6148069` | `31c430cc149774ce3a1562ff0f96ed76fbd532c6` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_collect.py` | `b9b1d2e93dc61eebcbe8066a12d7838c450cc72654f1900ea4f692d7c0e81dc7` | `2a0b58da023bf3b84f9e76b756e0bcd75bfa6b7f` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_brotli_geom.cpp` | `6ff05fdf8ca5c3fe14997505edc2a5affa4b6a73cccf22d541c6960c41804cb1` | `65e05514415afb663b43bf9a9cafa35c7780d68a` |
