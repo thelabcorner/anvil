@@ -373,18 +373,7 @@ jobs:
               --rows "$OUT_DIR/rows-with-reference.jsonl" \
               --retained-suite "$GITHUB_WORKSPACE/$FROZEN_SUITE" \
               --out "$OUT_DIR/reference-diagnostic-full.json"
-            python3 - <<'PY'
-            import json, os
-            from pathlib import Path
-            root = Path(os.environ["OUT_DIR"])
-            src = root / "reference-diagnostic-full.json"
-            dst = root / "reference-residual.json"
-            d = json.loads(src.read_text())
-            dst.write_text(
-                json.dumps(d["descriptive_only_reference_residual"],
-                           sort_keys=True, separators=(",", ":")) + "\n"
-            )
-            PY
+            python3 -c 'import json,os,pathlib; root=pathlib.Path(os.environ["OUT_DIR"]); d=json.loads((root/"reference-diagnostic-full.json").read_text()); (root/"reference-residual.json").write_text(json.dumps(d["descriptive_only_reference_residual"],sort_keys=True,separators=(",",":"))+"\n")'
             {
               echo "producer_repo=google/brotli"
               echo "producer_version=v1.1.0"
