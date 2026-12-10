@@ -1,0 +1,131 @@
+# Q8 declared-total work-amplification probe (E19-1) + zigzag probe (E19-2).
+# Preregistration: docs/swarm-2026-10-02/Q8-PROBE-PREREG-2026-12-10.md
+# Manual-only, contents:read, SHA-pinned actions. Byte-only security
+# infrastructure: no timing comparison, no frontier/promotion vocabulary.
+name: ANVIL Q8 declared-total amplification probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-q8-probe-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  q8:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PROTO: prototypes/swarm-2026-10-02/q8-probe
+      OUT_DIR: ${{ github.workspace }}/q8-results
+      BUILD_DIR: build-q8
+      EXPECTED_SRC_BLOB: 08ce25f2dc8591c19dccdc35b40deb560a972ce2
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Assert source identity pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          got="$(git rev-parse "HEAD:src/anvil.cpp")"
+          if [ "$got" != "$EXPECTED_SRC_BLOB" ]; then
+            echo "::error::src/anvil.cpp blob drift want=$EXPECTED_SRC_BLOB got=$got; re-pin preregistration before dispatch"
+            echo "INVALID_INFRA src_blob_drift want=$EXPECTED_SRC_BLOB got=$got" | tee "$OUT_DIR/verdict.txt"
+            exit 1
+          fi
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "src_blob=$got"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            uname -a
+            lscpu | head -30
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build python3
+
+      - name: Build anvil (Release, clang-18)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build "$BUILD_DIR" --parallel 4 --target anvil
+          test -x "$BUILD_DIR/anvil"
+
+      - name: Zigzag probe (E19-2, plain + UBSan/ASan, per-case)
+        shell: bash
+        run: |
+          set -uo pipefail
+          clang++-18 -O2 -std=c++17 "$PROTO/zz_probe.cpp" -o "$OUT_DIR/zz_probe_plain"
+          clang++-18 -O2 -std=c++17 -fsanitize=undefined,address -fno-sanitize-recover=all \
+            "$PROTO/zz_probe.cpp" -o "$OUT_DIR/zz_probe_san"
+          : > "$OUT_DIR/zz-results.txt"
+          for formula in cur fixed; do
+            for z in Z1 Z2 Z3 Z4 Z5 Z6; do
+              for bin in plain san; do
+                out=$("$OUT_DIR/zz_probe_$bin" "$z" "$formula" 2>&1); rc=$?
+                echo "bin=$bin case=$z formula=$formula rc=$rc out=$out" | tee -a "$OUT_DIR/zz-results.txt"
+              done
+            done
+          done
+
+      - name: Generate ceiling probes (E19-1 inputs)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PROTO/q8_generate.py" --self-test | tee "$OUT_DIR/q8-generate-selftest.txt"
+          python3 "$PROTO/q8_generate.py" --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
+            --out "$OUT_DIR/probes" | tee "$OUT_DIR/q8-generate.log"
+
+      - name: Run probes under rlimit/timeout (E19-1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PROTO/q8_run.py" --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
+            --probes "$OUT_DIR/probes/probes.json" \
+            --out "$OUT_DIR/q8-results.json" | tee "$OUT_DIR/q8-run.log"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL Q8 declared-total amplification probe"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- claim ceiling: security infrastructure only (no frontier/promotion vocabulary)"
+            echo "- preregistration: \`docs/swarm-2026-10-02/Q8-PROBE-PREREG-2026-12-10.md\` (frozen K1-K4/P1)"
+            if [ -f "$OUT_DIR/q8-results.json" ]; then
+              echo '```json'; cat "$OUT_DIR/q8-results.json"; echo '```'
+            fi
+            if [ -f "$OUT_DIR/zz-results.txt" ]; then
+              echo '## zz_probe (E19-2)'; echo '```'; cat "$OUT_DIR/zz-results.txt"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-q8-probe-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30
