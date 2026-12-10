@@ -140,7 +140,7 @@ jobs:
               | tee -a "$OUT_DIR/invalid-infra.txt"
             status=1
           fi
-          grep -Ev '^(prototypes/swarm-2026-10-02/q2-parity/|docs/swarm-2026-10-02/|docs/contrib/|\.github/workflows/)' \
+          grep -Ev '^(prototypes/swarm-2026-10-02/q2-parity/|docs/swarm-2026-10-02/|docs/contrib/|\.github/workflows/|docs/RESEARCH-EVIDENCE-INDEX-2026-10-07\.md$)' \
             "$OUT_DIR/changed-vs-base.txt" > "$OUT_DIR/unexpected-changed-paths.txt" || true
           if [ -s "$OUT_DIR/unexpected-changed-paths.txt" ]; then
             echo "INVALID_INFRA unexpected_changed_paths_vs_public_base:" \
