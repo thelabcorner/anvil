@@ -63,8 +63,6 @@ jobs:
       FROZEN_SUITE: tests/benchmark-suite.frozen-bdc90474.plus-xz.csv
       BROTLI_REPO: https://github.com/google/brotli.git
       BROTLI_SHA: ed738e842d2fbdf2d6459e39267a633c4a9b2f5d  # official v1.1.0 release commit
-      BROTLI_SRC: ${{ runner.temp }}/brotli-v1.1.0
-      BROTLI_BUILD: ${{ runner.temp }}/brotli-v1.1.0-build
       # Full public base SHA on the sanitised mirror (i10-aux-unbwt). Changed paths are
       # compared against THIS commit, not against HEAD~1.
       PUBLIC_BASE_SHA: 2b9074248a3e9090e5fb2502dd4d0c0150c03493
@@ -319,6 +317,9 @@ jobs:
             --out "$OUT_DIR/contrasts.json"
 
       - name: "OPTIONAL G-T: pinned Brotli same-job reference leg"
+        env:
+          BROTLI_SRC: ${{ runner.temp }}/brotli-v1.1.0
+          BROTLI_BUILD: ${{ runner.temp }}/brotli-v1.1.0-build
         run: |
           set -euo pipefail
           # Candidate geometry is already complete above. Any failure in this external

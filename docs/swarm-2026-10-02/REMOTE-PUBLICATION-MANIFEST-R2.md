@@ -101,7 +101,7 @@ If either the Q1a tool or fixture-emitter bytes change while publishing:
 | `prototypes/swarm-2026-10-02/q2-parity/q2_factorial.py` | `c0b2e165e73b89641719fe1ffcf4cec64782a7518ba7d97bb3c5b215d6148069` | `31c430cc149774ce3a1562ff0f96ed76fbd532c6` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_collect.py` | `b9b1d2e93dc61eebcbe8066a12d7838c450cc72654f1900ea4f692d7c0e81dc7` | `2a0b58da023bf3b84f9e76b756e0bcd75bfa6b7f` |
 | `prototypes/swarm-2026-10-02/q2-parity/q2_brotli_geom.cpp` | `6ff05fdf8ca5c3fe14997505edc2a5affa4b6a73cccf22d541c6960c41804cb1` | `65e05514415afb663b43bf9a9cafa35c7780d68a` |
-| `prototypes/swarm-2026-10-02/q2-parity/anvil-q2-parity.DRAFT.yml` | `83dc2373f5e34e1e05d8d557539aa8eff5547995dffdb0443a2cd3b565fbe20d` | `905546a63e9d86301d39095120c2ab0cece3f8d4` |
+| `prototypes/swarm-2026-10-02/q2-parity/anvil-q2-parity.DRAFT.yml` | `b1323bb837ab93c70aa06dd338b314d64dae421816a1be8d7aa33b407197f280` | `aa96d344503b7cfe326d7c9997ebe1e569156a86` |
 | `prototypes/swarm-2026-10-02/q2-parity/README.md` | `d56b05949e34b4079bb6dcb583c04db668b85380d52c3c02e927fa9ff077179b` | `4c5a50fbaac54da31de91116cc94cd4d9a165b07` |
 | `docs/swarm-2026-10-02/Q2-PARITY-PLAN-SPACE-BUNNY.md` | `3dd817668b82a6016bcccc907ca5bf89b231cfba326f156ee30b2820607f98bf` | `bd36debbe820a2f764620bc432d8bfe20efe2c6d` |
 
