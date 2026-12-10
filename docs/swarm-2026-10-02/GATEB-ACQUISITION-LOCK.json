@@ -1,0 +1,55 @@
+{
+  "lock_id": "ANVIL-GATEB-ACQUISITION-2026-12-10",
+  "frozen_before_contents_use": true,
+  "stage": "ephemeral GitHub Actions runner subject root (fetch-by-URL + SHA-256 verify-before-use; no corpus blobs committed)",
+  "source": {
+    "name": "AITDCC 2026 official dataset (AIT Data Compression Challenge)",
+    "dataset_page": "https://aitdcc.github.io/dataset.html",
+    "download_pattern": "https://aitdcc.github.io/data/{file}",
+    "catalog_url": "https://aitdcc.github.io/data/SHA256SUMS",
+    "paper": "The 2026 Algorithmic Information Theory Data Compression Challenge (arXiv:2606.17712)",
+    "licence_basis": "Dataset page (accessed 2026-12-10): files A-P may be used for independent reproducibility studies, lossless-compression benchmarking, scientific evaluation, and commercial-validation reports, with mandatory AITDCC attribution + paper citation; underlying third-party source terms continue to apply. No endorsement implied."
+  },
+  "primary_tranche": {
+    "role": "sealed_test",
+    "set": "Testing I-P (hidden during competition; released for reproducibility)",
+    "files": [
+      {"file": "I", "bytes": 3295751, "sha256": "ce0c9f7822cb7cb7736c8e5916733f1334f4abc389c41c5f35d1daca42ac5bd2"},
+      {"file": "J", "bytes": 3000000, "sha256": "7472a60ee841c2990407baed3b6820ce9bf94d85f00a4538227e075ec3da5d4e"},
+      {"file": "K", "bytes": 3000000, "sha256": "8073227627c5155d077fda27a7f372a577ece100dd252cf1c0cd814abbf80732"},
+      {"file": "L", "bytes": 3000000, "sha256": "954ede81041d50edc458dadd9b7074519e1e97d957abf2f81ab2e81ff74d7509"},
+      {"file": "M", "bytes": 3145728, "sha256": "f0b8d9f3f3b63f795bb40538703ba07454fa597a16c9936b1d0c5b483a2867df"},
+      {"file": "N", "bytes": 4194304, "sha256": "d787c7ca9ce500187efe980d7eeaa25f0fbca0240256b92871d2d7e999ccfa78"},
+      {"file": "O", "bytes": 2607090, "sha256": "8a0ae94edb3bf4ee820b371e4f1d8ac8c47320e0442ef774c63a1f5874cd7524"},
+      {"file": "P", "bytes": 2910138, "sha256": "da2ca4c742dc55216daeb68b6b7ce6d26fac0aae34f3b657c3322c14df4d0cc8"}
+    ],
+    "total_bytes": 25153011
+  },
+  "fallback_tranche": {
+    "role": "fallback_only_on_documented_pin_failure",
+    "set": "Training A-H (public during competition)",
+    "files": [
+      {"file": "A", "bytes": 1308765, "sha256": "4847f6507db6987d1c31e0a692ccf40d1c8953d0c15feee8139615a6a1f7f8e7"},
+      {"file": "B", "bytes": 1168767, "sha256": "e14f65d4ba595d0c7c84e21a43f07de7d1cac693220d7366517f2428f52051ab"},
+      {"file": "C", "bytes": 2000000, "sha256": "e53981006244ec5066a58e24939ffdafa7eab579b1fade14a9212662a8a5a354"},
+      {"file": "D", "bytes": 2000000, "sha256": "dbb62ea0572cac060ea94f70b4562d7f1177143ce74fdce9eb25005df0044d43"},
+      {"file": "E", "bytes": 1012112, "sha256": "ff07707d8705721e2ef9f0dc40fadf4af073cf17e072d26c7bab4188b1080e13"},
+      {"file": "F", "bytes": 2097152, "sha256": "a4be1fcb6fca75616924fc9989dfea9d512a2972ca0465b4eca138574d47160f"},
+      {"file": "G", "bytes": 2526752, "sha256": "87ab967bcc7cba7192352915ecd147e9a96114923ea69bbc7fa32d7e7599ce16"},
+      {"file": "H", "bytes": 1022760, "sha256": "7c5468b370f7c47eda07281e3437fafc568f95d10420051e3aa522709f9342c5"}
+    ],
+    "total_bytes": 13136308,
+    "substitution_rule": "A fallback file may replace a failed primary file only in a follow-up dispatch whose manifest names the failed pin; silent substitution in the same run is forbidden. Pins are never weakened to force a match."
+  },
+  "overlap_exclusion": {
+    "consumed_sha256_set_source": "tests/corpus/CHECKSUMS.txt in checkout (parsed at inventory time) plus enwik8 MD5 a1fa5ffddb56f4953e226637dabbb36a (size 100000000; no AITDCC file approaches it)",
+    "v1_size_exclusion": "consumed V1 raw source 15374047 bytes; no locked file matches that size",
+    "rule": "any locked file whose SHA-256 appears in the consumed set is excluded and reported, never evaluated"
+  },
+  "firewall": {
+    "merged_before_use": true,
+    "contents_access_log": "inventory workflow records fetch+hash+magic-byte inventory only; zero codec encode/decode/timing until a separate preregistered candidate dispatch after lock merge",
+    "promotion_authoritative": false,
+    "note": "Gate B passes only with byte-verified c9 over staged subjects plus these locked families; this lock alone does not pass Gate B."
+  }
+}
