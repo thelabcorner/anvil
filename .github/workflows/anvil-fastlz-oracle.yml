@@ -1,0 +1,103 @@
+# FastLZ G0 byte oracle (FASTLZ-G0-AMENDMENT §7). Byte-only; no timing used.
+# Manual-only, contents:read, SHA-pinned actions, always-upload artifacts.
+# Dev corpora only; sealed I-P never opened.
+name: ANVIL FastLZ G0 byte oracle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-fastlz-oracle-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OUT_DIR: ${{ github.workspace }}/fastlz-results
+      BUILD_DIR: build-fastlz-ci
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 cmake ninja-build libbrotli-dev libzstd-dev \
+            brotli xz-utils zstd python3
+
+      - name: Build anvil and brotli_lw
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build "$BUILD_DIR" --parallel 4 --target anvil brotli_lw
+          test -x "$BUILD_DIR/anvil" && test -x "$BUILD_DIR/brotli_lw"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "src_blob=$(git rev-parse "HEAD:src/anvil.cpp")"
+            echo "anvil_sha256=$(sha256sum "$BUILD_DIR/anvil" | cut -d' ' -f1)"
+            echo "brotli_lw_sha256=$(sha256sum "$BUILD_DIR/brotli_lw" | cut -d' ' -f1)"
+            echo "config=anvil c --parse=fastlz --block=262144 (single declared config)"
+            uname -a
+            lscpu | head -30
+            grep -m1 '^flags' /proc/cpuinfo || true
+            clang-18 --version | head -1
+            xz --version | head -1
+            brotli --version || true
+            zstd --version || true
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Run G0 byte oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/fastlz_oracle.py --self-test | tee "$OUT_DIR/oracle-selftest.txt"
+          python3 tools/fastlz_oracle.py \
+            --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
+            --brotli-lw "$GITHUB_WORKSPACE/$BUILD_DIR/brotli_lw" \
+            --workdir "$OUT_DIR/work" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --out "$OUT_DIR/fastlz-oracle.json"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL FastLZ G0 byte oracle"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- gate: fastlz complete bytes < Brotli q1 on >=1 structured dev file, all roundtrip"
+            echo "- byte-only: no timing recorded or used; sealed I-P untouched"
+            if [ -f "$OUT_DIR/fastlz-oracle.json" ]; then
+              echo '```json'; cat "$OUT_DIR/fastlz-oracle.json"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-fastlz-oracle-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30

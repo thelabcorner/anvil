@@ -39,6 +39,9 @@
 #ifdef ANVIL_HAVE_LIBSAIS
 #include <libsais.h>
 #endif
+#ifdef ANVIL_HAVE_PIVCO
+#include "pivco/include/pivco_huffman.h"
+#endif
 
 namespace anvil {
 
@@ -4872,6 +4875,250 @@ static std::vector<uint8_t> decode_ratio_block(const uint8_t* p,size_t n,size_t 
     return ratio_inverse_lines(x,out_len); // transform==2 (validated above)
 }
 
+// ---- FastLZ (mode 18; FASTLZ-G0-AMENDMENT) --------------------------------
+// Single-pass greedy parse (existing match finder), V-optimal bucketed
+// offsets (candidate-restricted DP over quantile/power-of-two boundary
+// candidates; exact modeled-bit sums incl. header), PivCo-Huffman streams
+// (vendored pivco core, ANVIL_HAVE_PIVCO). No shape book, no stream-suite
+// trials, no per-token rANS. Decoder rejects malformed input fail-closed.
+#ifdef ANVIL_HAVE_PIVCO
+static bool fastlz_cpu_ok() {
+#if (defined(__x86_64__) || defined(_M_X64)) && defined(_MSC_VER)
+    int r7[4] = {};
+    __cpuidex(r7, 7, 0);
+    return ((r7[1] >> 5) & 1) && ((r7[1] >> 8) & 1); // AVX2 + BMI2
+#elif (defined(__x86_64__) || defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+    return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("bmi2");
+#else
+    return true;
+#endif
+}
+static int flz_varintlen(uint64_t x) { int n = 1; while (x >= 128) { x >>= 7; ++n; } return n; }
+static bool flz_put_stream(const std::vector<uint8_t>& syms, std::vector<uint8_t>& out) {
+    put_uvar(out, syms.size());
+    if (syms.empty()) return true;
+    uint64_t freq[256] = {};
+    pivco_encoder_t* enc = pivco_encoder_create();
+    if (!enc) return false;
+    bool ok = false;
+    pivco_table_t table{};
+    if (pivco_histogram(enc, syms.data(), syms.size(), freq) == 0 &&
+        pivco_build_table(nullptr, freq, &table) == 0) {
+        size_t present = 0;
+        for (int i = 0; i < 256; ++i) if (table.code_len[i]) ++present;
+        put_uvar(out, present);
+        for (int i = 0; i < 256; ++i) if (table.code_len[i]) { out.push_back((uint8_t)i); out.push_back(table.code_len[i]); }
+        put_uvar(out, (syms.size() + 32767) / 32768);
+        std::vector<uint8_t> buf(PIVCO_MAX_ENCODED_SIZE);
+        ok = true;
+        for (size_t off = 0; off < syms.size() && ok; off += 32768) {
+            size_t cn = std::min<size_t>(32768, syms.size() - off);
+            size_t olen = 0;
+            if (pivco_encode(enc, &table, syms.data() + off, cn, buf.data(), &olen) != 0) { ok = false; break; }
+            put_uvar(out, olen);
+            out.insert(out.end(), buf.begin(), buf.begin() + olen);
+        }
+    }
+    pivco_encoder_free(enc);
+    return ok;
+}
+static bool flz_get_stream(const uint8_t*& p, const uint8_t* e, size_t expected,
+                           size_t max_n, std::vector<uint8_t>& syms) {
+    uint64_t n = get_uvar(p, e);
+    if (expected != SIZE_MAX && n != expected) return false;
+    if (n > max_n) return false;
+    syms.clear();
+    if (n == 0) return true;
+    uint64_t present = get_uvar(p, e);
+    if (present == 0 || present > 256) return false;
+    uint8_t lens[256] = {};
+    bool seen[256] = {};
+    for (uint64_t i = 0; i < present; ++i) {
+        if (p + 2 > e) return false;
+        uint8_t s = *p++; uint8_t l = *p++;
+        if (seen[s] || l == 0 || l > PIVCO_MAX_CODE_LEN) return false;
+        seen[s] = true; lens[s] = l;
+    }
+    uint64_t chunks = get_uvar(p, e);
+    if (chunks != (n + 32767) / 32768) return false;
+    pivco_decoder_t* dec = pivco_decoder_create();
+    if (!dec) return false;
+    pivco_table_t table{};
+    bool ok = pivco_build_table_from_code_lens(nullptr, lens, &table) == 0;
+    std::vector<uint8_t> tmp(32768);
+    uint64_t remaining = n;
+    for (uint64_t c = 0; c < chunks && ok; ++c) {
+        uint64_t clen = get_uvar(p, e);
+        if (clen == 0 || clen > (uint64_t)(e - p)) { ok = false; break; }
+        size_t consumed = 0;
+        size_t cn = (size_t)std::min<uint64_t>(32768, remaining);
+        if (pivco_decode(dec, &table, p, (size_t)clen, tmp.data(), &consumed) != 0 || consumed != clen) { ok = false; break; }
+        syms.insert(syms.end(), tmp.begin(), tmp.begin() + cn);
+        remaining -= cn;
+        p += clen;
+    }
+    pivco_decoder_free(dec);
+    return ok && remaining == 0 && syms.size() == n;
+}
+struct FlzChoice { uint32_t K = 1; std::vector<uint32_t> lo; double bits = 0; };
+static FlzChoice flz_choose_buckets(const std::vector<uint32_t>& offs) {
+    FlzChoice best; best.K = 1; best.lo = {1};
+    if (offs.empty()) { best.bits = 0; return best; }
+    std::vector<std::pair<uint32_t, uint64_t>> uc;
+    {
+        std::vector<uint32_t> s = offs;
+        std::sort(s.begin(), s.end());
+        for (uint32_t v : s) { if (!uc.empty() && uc.back().first == v) uc.back().second++; else uc.push_back({v, 1}); }
+    }
+    uint64_t tot = offs.size();
+    double best_bits = 0;
+    for (uint32_t v : offs) best_bits += 8.0 * flz_varintlen(v - 1);
+    best_bits += 8.0 * flz_varintlen(1); // K=1 header uvar
+    best.bits = best_bits;
+    if (uc.size() < 2) return best;
+    std::vector<uint32_t> cand;
+    cand.push_back(1);
+    for (uint64_t q = 0; q <= 512; ++q) {
+        uint64_t target = q * tot / 512;
+        uint64_t acc = 0;
+        for (auto& pr : uc) { acc += pr.second; if (acc > target) { if (pr.first > 1) cand.push_back(pr.first); break; } }
+    }
+    for (uint64_t v = 1; v <= uc.back().first; v <<= 1) if (v > 1) cand.push_back((uint32_t)v);
+    std::sort(cand.begin(), cand.end());
+    cand.erase(std::unique(cand.begin(), cand.end()), cand.end());
+    const size_t C = cand.size();
+    auto seg_cost = [&](size_t a, size_t b, double idbits) {
+        double c = 0;
+        for (auto& pr : uc) {
+            if (pr.first < cand[a]) continue;
+            if (b < C && pr.first >= cand[b]) break;
+            c += (double)pr.second * (idbits + 8.0 * flz_varintlen(pr.first - cand[a]));
+        }
+        return c;
+    };
+    for (uint32_t K : {16u, 32u}) {
+        if (uc.size() < K) continue;
+        double idbits = (K == 16) ? 4.0 : 5.0;
+        const double INF = 1e300;
+        std::vector<double> dp(C + 1, INF);
+        std::vector<std::vector<size_t>> par(K + 1, std::vector<size_t>(C + 1, 0));
+        std::vector<double> prev(C + 1, INF), cur(C + 1, INF);
+        prev[0] = 0;
+        for (uint32_t k = 1; k <= K; ++k) {
+            std::fill(cur.begin(), cur.end(), INF);
+            for (size_t j = 1; j <= C; ++j) {
+                for (size_t i = 0; i < j; ++i) {
+                    if (prev[i] >= INF/2) continue;
+                    double c = prev[i] + seg_cost(i, j, idbits);
+                    if (c < cur[j]) { cur[j] = c; par[k][j] = i; }
+                }
+            }
+            prev.swap(cur);
+            if (k == K) dp = prev;
+        }
+        double total = dp[C];
+        if (total >= INF/2) continue;
+        std::vector<uint32_t> lo;
+        size_t j = C;
+        for (uint32_t k = K; k >= 1; --k) { size_t i = par[k][j]; lo.push_back(cand[i]); j = i; }
+        std::reverse(lo.begin(), lo.end());
+        if (lo.empty() || lo[0] != 1) continue;
+        double hdr = 8.0 * flz_varintlen(K);
+        for (size_t i = 1; i < lo.size(); ++i) hdr += 8.0 * flz_varintlen(lo[i] - lo[i-1]);
+        total += hdr;
+        if (total < best_bits) { best_bits = total; best = {K, lo, total}; }
+    }
+    return best;
+}
+static std::vector<uint8_t> encode_fastlz_block(const std::vector<uint8_t>& block, const Options& opt) {
+    if (!fastlz_cpu_ok()) throw std::runtime_error("fastlz requires AVX2+BMI2 CPU");
+    auto toks = parse_greedy(block, opt.max_chain, opt.max_match);
+    std::vector<uint8_t> types, lens, lits;
+    std::vector<uint32_t> offs;
+    for (auto& t : toks) {
+        if (t.match) {
+            types.push_back(1); put_uvar(lens, t.len - 4); offs.push_back(t.dist);
+        } else {
+            types.push_back(0); put_uvar(lens, t.len);
+            lits.insert(lits.end(), block.begin() + t.pos, block.begin() + t.pos + t.len);
+        }
+    }
+    FlzChoice ch = flz_choose_buckets(offs);
+    std::vector<uint8_t> bids, poss;
+    for (uint32_t off : offs) {
+        uint32_t b = 0;
+        if (ch.K > 1) { while (b + 1 < ch.lo.size() && ch.lo[b + 1] <= off) ++b; bids.push_back((uint8_t)b); }
+        put_uvar(poss, off - ch.lo[b]);
+    }
+    std::vector<uint8_t> out;
+    put_uvar(out, ch.K);
+    for (size_t i = 1; i < ch.lo.size(); ++i) put_uvar(out, ch.lo[i] - ch.lo[i-1]);
+    if (!flz_put_stream(types, out) || !flz_put_stream(lens, out) || !flz_put_stream(lits, out))
+        throw std::runtime_error("fastlz stream encode failed");
+    if (ch.K > 1 && !flz_put_stream(bids, out)) throw std::runtime_error("fastlz stream encode failed");
+    if (!flz_put_stream(poss, out)) throw std::runtime_error("fastlz stream encode failed");
+    return out;
+}
+static std::vector<uint8_t> decode_tokens_fastlz(const uint8_t* p, size_t plen, size_t blen) {
+    if (!fastlz_cpu_ok()) throw std::runtime_error("fastlz requires AVX2+BMI2 CPU");
+    const uint8_t* e = p + plen;
+    uint64_t K64 = get_uvar(p, e);
+    if (K64 != 1 && K64 != 16 && K64 != 32) throw std::runtime_error("bad fastlz bucket count");
+    uint32_t K = (uint32_t)K64;
+    std::vector<uint32_t> lo; lo.push_back(1);
+    for (uint32_t i = 1; i < K; ++i) {
+        uint64_t d = get_uvar(p, e);
+        if (d == 0 || lo.back() + d > blen) throw std::runtime_error("bad fastlz bucket boundary");
+        lo.push_back(lo.back() + (uint32_t)d);
+    }
+    size_t maxsym = 4 * blen + 64;
+    std::vector<uint8_t> types, lensb, lits, bids, poss;
+    if (!flz_get_stream(p, e, SIZE_MAX, maxsym, types)) throw std::runtime_error("bad fastlz types stream");
+    if (!flz_get_stream(p, e, SIZE_MAX, maxsym, lensb)) throw std::runtime_error("bad fastlz lens stream");
+    // Parse lens varints against types to size the remaining streams.
+    const uint8_t* lp = lensb.data(); const uint8_t* le = lp + lensb.size();
+    struct TokTmp { bool match; uint32_t len; };
+    std::vector<TokTmp> tt; tt.reserve(types.size());
+    size_t lit_total = 0, nmatch = 0;
+    for (uint8_t ty : types) {
+        if (lp >= le) throw std::runtime_error("fastlz lens underflow");
+        uint64_t v = get_uvar(lp, le);
+        if (ty == 0) { if (v == 0 || v > blen) throw std::runtime_error("bad fastlz litlen"); tt.push_back({false, (uint32_t)v}); lit_total += (size_t)v; }
+        else if (ty == 1) { if (v + 4 > blen) throw std::runtime_error("bad fastlz matchlen"); tt.push_back({true, (uint32_t)(v + 4)}); ++nmatch; }
+        else throw std::runtime_error("bad fastlz token type");
+    }
+    if (lp != le) throw std::runtime_error("fastlz lens trailing bytes");
+    if (!flz_get_stream(p, e, lit_total, blen, lits)) throw std::runtime_error("bad fastlz literals stream");
+    if (K > 1 && !flz_get_stream(p, e, nmatch, blen, bids)) throw std::runtime_error("bad fastlz bucket stream");
+    if (!flz_get_stream(p, e, SIZE_MAX, maxsym, poss)) throw std::runtime_error("bad fastlz position stream");
+    if (p != e) throw std::runtime_error("fastlz trailing bytes");
+    std::vector<uint8_t> out; out.reserve(blen);
+    size_t li = 0, mi = 0;
+    const uint8_t* pp = poss.data(); const uint8_t* pe = pp + poss.size();
+    for (auto& t : tt) {
+        if (!t.match) {
+            if (li + t.len > lits.size()) throw std::runtime_error("fastlz literal overrun");
+            out.insert(out.end(), lits.begin() + li, lits.begin() + li + t.len); li += t.len;
+        } else {
+            uint32_t b = 0;
+            if (K > 1) { if (mi >= bids.size()) throw std::runtime_error("fastlz bucket underflow"); b = bids[mi]; if (b >= K) throw std::runtime_error("bad fastlz bucket id"); }
+            if (pp >= pe) throw std::runtime_error("fastlz position underflow");
+            uint64_t posv = get_uvar(pp, pe);
+            uint64_t span = (b + 1 < lo.size()) ? (uint64_t)(lo[b + 1] - lo[b]) : UINT64_MAX;
+            if (posv >= span) throw std::runtime_error("fastlz position out of bucket");
+            uint64_t off = (uint64_t)lo[b] + posv;
+            if (off == 0 || off > out.size()) throw std::runtime_error("fastlz bad offset");
+            ++mi;
+            for (uint32_t i = 0; i < t.len; ++i) out.push_back(out[out.size() - (size_t)off]);
+        }
+        if (out.size() > blen) throw std::runtime_error("fastlz output overrun");
+    }
+    if (out.size() != blen || li != lits.size() || pp != pe || mi != nmatch)
+        throw std::runtime_error("fastlz size mismatch");
+    return out;
+}
+#endif
+
 static std::vector<uint8_t> compress(const std::vector<uint8_t>& input, const Options& opt, GlobalStats* gs) {
     g_stream_suite = opt.stream_suite;
     g_stream_ctx = opt.stream_ctx;
@@ -4895,6 +5142,19 @@ static std::vector<uint8_t> compress(const std::vector<uint8_t>& input, const Op
             if(payload.size()+1<block.size()) { out.push_back(17); put_uvar(out,payload.size()); put_u32le(out,sum); out.insert(out.end(),payload.begin(),payload.end()); ++st.compressed_blocks; }
             else { out.push_back(0); put_uvar(out,block.size()); put_u32le(out,sum); out.insert(out.end(),block.begin(),block.end()); ++st.raw_blocks; }
             off+=blen; continue;
+        }
+
+        if(opt.parse=="fastlz") {
+#ifdef ANVIL_HAVE_PIVCO
+            auto payload=encode_fastlz_block(block,opt);
+            ++st.blocks; st.literals+=blen;
+            put_uvar(out,blen); uint32_t sum=crc32(block.data(),block.size());
+            if(payload.size()+1<block.size()) { out.push_back(18); put_uvar(out,payload.size()); put_u32le(out,sum); out.insert(out.end(),payload.begin(),payload.end()); ++st.compressed_blocks; }
+            else { out.push_back(0); put_uvar(out,block.size()); put_u32le(out,sum); out.insert(out.end(),block.begin(),block.end()); ++st.raw_blocks; }
+            off+=blen; continue;
+#else
+            throw std::runtime_error("fastlz unavailable in this build (ANVIL_HAVE_PIVCO not defined)");
+#endif
         }
 
         // Negative gate: incompressible blocks go straight to raw (no parser runs).
@@ -5044,6 +5304,12 @@ static std::vector<uint8_t> decode_one_block(uint8_t mode,const uint8_t* p,size_
         return decode_tokens_hotop_fused(p,plen,blen);
     } else if(mode==16) {
         return decode_tokens_ariref(p,plen,blen);
+    } else if(mode==18) {
+#ifdef ANVIL_HAVE_PIVCO
+        return decode_tokens_fastlz(p,plen,blen);
+#else
+        throw std::runtime_error("fastlz unavailable in this build (ANVIL_HAVE_PIVCO not defined)");
+#endif
     } else if(mode==17 && revision==2) {
         return decode_ratio_block(p,plen,blen,opt,in_owner,sink);
     }
@@ -5249,10 +5515,10 @@ static bool anvil_option_takes_value(const std::string& name) {
 
 static void usage() {
     std::cerr << "ANVIL v0 research codec\n"
-              << "  anvil c <input> <output> [--parse=auto|dp|greedy|sparse|mdl|shape|topology|tcopy|hotop|ratio] [--literal=auto|o0|o1|g4|g8|g16] [--entropy=auto|arith|rans|sparse] [--block=N] [--chain=N] [--max-match=N] [--surprise=N] [--shape-states=1|28] [--boundary=on|off] [--negate=on|off] [--channels=on|off] [--pnra=on|off] [--stream-suite=on|off] [--stream-lambda=N] [--hotop-rlzp=on|off] [--hotop-budget=on|off] [--ratio-context=on|off] [--ratio-lines=on|off] [--ratio-backend=brotli|bwt|auto] [--ratio-bwt-min-gain-pct=N] [--bwt-aux=on|off] [--bwt-aux-walks=N] [--stream-log] [--fused-decode=on|off] [--quiet]\n"
+              << "  anvil c <input> <output> [--parse=auto|dp|greedy|sparse|mdl|shape|topology|tcopy|hotop|ratio|fastlz] [--literal=auto|o0|o1|g4|g8|g16] [--entropy=auto|arith|rans|sparse] [--block=N] [--chain=N] [--max-match=N] [--surprise=N] [--shape-states=1|28] [--boundary=on|off] [--negate=on|off] [--channels=on|off] [--pnra=on|off] [--stream-suite=on|off] [--stream-lambda=N] [--hotop-rlzp=on|off] [--hotop-budget=on|off] [--ratio-context=on|off] [--ratio-lines=on|off] [--ratio-backend=brotli|bwt|auto] [--ratio-bwt-min-gain-pct=N] [--bwt-aux=on|off] [--bwt-aux-walks=N] [--stream-log] [--fused-decode=on|off] [--quiet]\n"
               << "  anvil d <input> <output> [--quiet]\n"
-              << "  anvil verify <input> [--parse=auto|dp|greedy|sparse|mdl|shape|topology|tcopy|hotop] [--literal=auto|o0|o1|g4|g8|g16] [--entropy=auto|arith|rans|sparse]\n"
-              << "  note: sparse->11, shape->12, topology->13, tcopy->14, hotop->15, ariref->16, ratio->17 (rev-2 transform + explicit backend registry)\n"
+              << "  anvil verify <input> [--parse=auto|dp|greedy|sparse|mdl|shape|topology|tcopy|hotop|fastlz] [--literal=auto|o0|o1|g4|g8|g16] [--entropy=auto|arith|rans|sparse]\n"
+              << "  note: sparse->11, shape->12, topology->13, tcopy->14, hotop->15, ariref->16, ratio->17 (rev-2 transform + explicit backend registry), fastlz->18 (greedy + bucketed offsets + PivCo streams; AVX2+BMI2 required)\n"
               << "  note: --surprise=N is the sparse-parser mismatch budget (default 12); --boundary/--negate are C5 adopts\n";
 }
 
@@ -5339,7 +5605,7 @@ int main(int argc,char**argv) {
             else if(a=="--quiet")opt.quiet=true;
             else throw std::runtime_error("unknown option: "+a);
         }
-        if(opt.parse!="auto"&&opt.parse!="dp"&&opt.parse!="greedy"&&opt.parse!="sparse"&&opt.parse!="mdl"&&opt.parse!="shape"&&opt.parse!="topology"&&opt.parse!="tcopy"&&opt.parse!="hotop"&&opt.parse!="ratio")throw std::runtime_error("parse must be auto, dp, greedy, sparse, mdl, shape, topology, tcopy, hotop or ratio");
+        if(opt.parse!="auto"&&opt.parse!="dp"&&opt.parse!="greedy"&&opt.parse!="sparse"&&opt.parse!="mdl"&&opt.parse!="shape"&&opt.parse!="topology"&&opt.parse!="tcopy"&&opt.parse!="hotop"&&opt.parse!="ratio"&&opt.parse!="fastlz")throw std::runtime_error("parse must be auto, dp, greedy, sparse, mdl, shape, topology, tcopy, hotop, ratio or fastlz");
         if(opt.parse=="ratio" && !block_explicit) opt.block_size=128u<<20;
         if(opt.parse=="ratio" && (opt.block_size==0 || opt.block_size>(128u<<20))) throw std::runtime_error("ratio block must be 1..128 MiB");
         if(opt.parse=="ratio" && opt.ratio_backend!="brotli" && opt.ratio_backend!="bwt" && opt.ratio_backend!="auto") throw std::runtime_error("ratio-backend must be brotli, bwt or auto");

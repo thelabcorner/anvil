@@ -14,6 +14,56 @@ find_library(BROTLICOMMON_LIBRARY NAMES brotlicommon PATHS "${_TP}/lib")
 
 add_executable(anvil src/anvil.cpp)
 
+# Pinned Apache-2.0 PivCo-Huffman core vendored at commit
+# 16b48fcfcbd5cd71d945eb48e2702eec398bb36b (see FASTLZ-G0-AMENDMENT).
+# Structure mirrors upstream CMake: codec compiled once at the x86-64-v2
+# floor; prims/tables.c compiled per backend tier (scalar/x86/x86_avx2).
+# FSE integration OFF by recorded deviation (FASTLZ-G0-AMENDMENT erratum):
+# upstream FSE glue needs pthread.h (absent on Windows clang-cl); plain
+# PivCo-Huffman layout keeps GH/Linux and local builds byte-identical.
+if(NOT MSVC)
+  add_library(pivco_codec_prims OBJECT src/pivco/src/pivco_huffman_codec.c)
+  target_include_directories(pivco_codec_prims PRIVATE src/pivco/include)
+  target_compile_definitions(pivco_codec_prims PRIVATE PIVCO_HAS_SSE4=1 PIVCO_BUILT_AVX2=1)
+  target_compile_options(pivco_codec_prims PRIVATE -O3 -DNDEBUG -march=x86-64-v2 -mtune=generic -msse4.1 -mpopcnt)
+  add_library(pivco_prims_scalar OBJECT src/pivco/src/prims/tables.c)
+  target_include_directories(pivco_prims_scalar PRIVATE src/pivco/include)
+  target_compile_definitions(pivco_prims_scalar PRIVATE PIVCO_BACKEND_SCALAR=1)
+  target_compile_options(pivco_prims_scalar PRIVATE -O3 -DNDEBUG)
+  add_library(pivco_prims_x86 OBJECT src/pivco/src/prims/tables.c)
+  target_include_directories(pivco_prims_x86 PRIVATE src/pivco/include)
+  target_compile_definitions(pivco_prims_x86 PRIVATE PIVCO_BACKEND_X86=1 PIVCO_HAS_SSE4=1)
+  target_compile_options(pivco_prims_x86 PRIVATE -O3 -DNDEBUG -msse4.1 -mpopcnt)
+  add_library(pivco_prims_x86_avx2 OBJECT src/pivco/src/prims/tables.c)
+  target_include_directories(pivco_prims_x86_avx2 PRIVATE src/pivco/include)
+  target_compile_definitions(pivco_prims_x86_avx2 PRIVATE PIVCO_BACKEND_X86=1 PIVCO_HAS_AVX2=1 PIVCO_HAS_SSE4=1)
+  target_compile_options(pivco_prims_x86_avx2 PRIVATE -O3 -DNDEBUG -mavx2 -mbmi2 -msse4.1 -mpopcnt)
+  add_library(anvil_pivco STATIC
+    src/pivco/src/huffman_table.c
+    src/pivco/src/joint_lengths.c
+    src/pivco/src/pivco_cpu.c
+    src/pivco/src/pivco_huffman.c
+    src/pivco/src/pivco_instrumentation.c
+    src/pivco/src/pivco_prof.c
+    src/pivco/src/shake_lengths.c
+    src/pivco/src/traditional_huffman.c
+    src/pivco/src/prims/x86_tables.c
+    $<TARGET_OBJECTS:pivco_codec_prims>
+    $<TARGET_OBJECTS:pivco_prims_scalar>
+    $<TARGET_OBJECTS:pivco_prims_x86>
+    $<TARGET_OBJECTS:pivco_prims_x86_avx2>)
+  target_include_directories(anvil_pivco PUBLIC
+    src/pivco/include src/pivco/src)
+  target_compile_definitions(anvil_pivco PRIVATE
+    PIVCO_HAS_SSE4=1 PIVCO_BUILT_AVX2=1)
+  target_compile_options(anvil_pivco PRIVATE -O3 -DNDEBUG)
+  if(UNIX AND NOT APPLE)
+    target_link_libraries(anvil_pivco PUBLIC m)
+  endif()
+  target_compile_definitions(anvil PRIVATE ANVIL_HAVE_PIVCO=1)
+  target_link_libraries(anvil PRIVATE anvil_pivco)
+endif()
+
 # Pinned Apache-2.0 libsais primitive used by ANVIL's own BWT backend.  We
 # vendor only libsais.c/libsais.h, not libbsc or its entropy/post-transform code.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libsais/src/libsais.c")
