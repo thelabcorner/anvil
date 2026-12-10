@@ -66,14 +66,16 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lock", required=True)
+    ap.add_argument("--lock")
     ap.add_argument("--corpus-manifest", default="tests/corpus/CHECKSUMS.txt")
-    ap.add_argument("--workdir", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--workdir")
+    ap.add_argument("--out")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
+    if not (args.lock and args.workdir and args.out):
+        ap.error("--lock, --workdir and --out are required unless --self-test")
     lock = json.loads(Path(args.lock).read_text())
     work = Path(args.workdir)
     work.mkdir(parents=True, exist_ok=True)
