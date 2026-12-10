@@ -413,7 +413,7 @@ jobs:
             "$OUT_DIR/reference-residual.json"
             "$OUT_DIR/reference-producer-pin.txt"
             "$OUT_DIR/arms.txt"
-            "$PROTO/anvil-q2-parity.DRAFT.yml"
+            "$GITHUB_WORKSPACE/$PROTO/anvil-q2-parity.DRAFT.yml"
           )
           for optional in \
             "$OUT_DIR/reference-diagnostic-full.json" \
