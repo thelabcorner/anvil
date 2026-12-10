@@ -1,0 +1,115 @@
+# Q8 counting-sink iteration (E19-1 produced-evidence leg).
+# Amendment: docs/swarm-2026-10-02/Q8-PROBE-AMENDMENT-COUNTING-SINK-2026-12-10.md
+# Frozen thresholds/limits unchanged from Q8-PROBE-PREREG-2026-12-10.md.
+# Manual-only, contents:read, SHA-pinned actions, always-upload artifacts.
+name: ANVIL Q8 counting-sink probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-q8-counting-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  q8c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PROTO: prototypes/swarm-2026-10-02/q8-probe
+      OUT_DIR: ${{ github.workspace }}/q8c-results
+      BUILD_DIR: build-q8c
+      EXPECTED_SRC_BLOB: 08ce25f2dc8591c19dccdc35b40deb560a972ce2
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Assert source identity pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          got="$(git rev-parse "HEAD:src/anvil.cpp")"
+          if [ "$got" != "$EXPECTED_SRC_BLOB" ]; then
+            echo "::error::src/anvil.cpp blob drift want=$EXPECTED_SRC_BLOB got=$got; re-pin amendment before dispatch"
+            echo "INVALID_INFRA src_blob_drift want=$EXPECTED_SRC_BLOB got=$got" | tee "$OUT_DIR/verdict.txt"
+            exit 1
+          fi
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "src_blob=$got"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            uname -a
+            python3 --version
+            clang++-18 --version | head -1
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 cmake ninja-build libbrotli-dev python3
+
+      - name: Build anvil and counting driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF
+          cmake --build "$BUILD_DIR" --parallel 4 --target anvil
+          test -x "$BUILD_DIR/anvil"
+          clang++-18 -O2 -std=c++20 -pthread -DANVIL_HAVE_BROTLI \
+            "$PROTO/counting_driver.cpp" -o "$OUT_DIR/counting_driver" \
+            -lbrotlienc -lbrotlidec -lbrotlicommon
+
+      - name: Generate rev2 ceiling probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PROTO/q8_generate2.py" --self-test | tee "$OUT_DIR/q8-generate2-selftest.txt"
+          python3 "$PROTO/q8_generate2.py" --anvil "$GITHUB_WORKSPACE/$BUILD_DIR/anvil" \
+            --out "$OUT_DIR/probes2" | tee "$OUT_DIR/q8-generate2.log"
+
+      - name: Run counting-sink legs under rlimit/timeout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PROTO/q8_run2.py" --driver "$OUT_DIR/counting_driver" \
+            --probes "$OUT_DIR/probes2/probes2.json" \
+            --out "$OUT_DIR/q8c-results.json" | tee "$OUT_DIR/q8c-run.log"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL Q8 counting-sink probe"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- amendment: \`docs/swarm-2026-10-02/Q8-PROBE-AMENDMENT-COUNTING-SINK-2026-12-10.md\` (thresholds frozen)"
+            echo "- K2 carried from run 48521872919; K1 from counting sink only"
+            if [ -f "$OUT_DIR/q8c-results.json" ]; then
+              echo '```json'; cat "$OUT_DIR/q8c-results.json"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-q8-counting-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30
