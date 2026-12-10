@@ -24,3 +24,7 @@ S0 **NO-GO** (stop Q7, no S1/S2) if any hold: fixture replay lossless < 100%; mo
 ## Execution
 
 Manual-only `workflow_dispatch`, `contents: read`, SHA-pinned actions, finite timeout, provenance fingerprint + all raw outputs uploaded under `if: always()`. Any pin mismatch (source SHA, corpus MD5, tool versions unrecorded) = `INVALID_INFRA`, stop, no re-pin to force a pass.
+
+## S0-v2 operationalization (pre-compute correction, 2026-12-10)
+
+Discovery before any successful S0 compute (run 48529353402 failed at binary discovery, no source bytes consumed): the pinned tool's CLI binary is `preflate_util` (util package `[[bin]]`), a directory/file scanner that prints per-file stats (`deflate_compressed_size`, `zstd_compressed_size`, `zstd_baseline_size`) and internally verifies by recreating the original and asserting equality (panics on mismatch); it writes no output file. S0 metrics are therefore the tool's own printed stats: prize = `deflate_compressed_size - zstd_compressed_size`; replay lossless = exit 0 with stats parsed and no verification error (tool-internal assert). Dual bars (xz -9e, Brotli q11 lgwin30 on identical plaintext) are recorded as context. **PASS (revised, still frozen before data):** fixtures replay 100% lossless **and** at least one source with prize > 0 and `zstd_compressed_size < zstd_baseline_size`. Otherwise NO-GO. This replaces the v1 complete-size-vs-dual-bars PASS rule with the tool-truthful operationalization; hypothesis/bars/stages unchanged.

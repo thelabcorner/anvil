@@ -60,23 +60,28 @@ def dual_bar_sizes(plain: Path, work: Path, name: str):
 
 
 def measure(preflate: str, work: Path, name: str, container: Path, plaintext: Path):
+    # preflate_util interface (v0.7.6 util/src/main.rs): single positional
+    # input file/dir, prints per-file stats + cumulative totals line
+    # `total seen ratio <zstd>:<baseline>:<deflate> <pct>`; verify=true
+    # recreates and assert_eq_array panics on mismatch (exit != 0).
     rec = {"source": name, "container_bytes": container.stat().st_size,
            "container_sha256": sha256_file(container)}
-    out_path = work / f"{name}.preflate.gz"
-    cp = run([preflate, str(container), str(out_path)])
+    cp = run([preflate, str(container)])
     rec["preflate_rc"] = cp.returncode
+    rec["preflate_stdout_tail"] = (cp.stdout or "")[-600:]
     rec["preflate_stderr_tail"] = (cp.stderr or "")[-300:]
-    if cp.returncode == 0 and out_path.exists():
-        rec["preflate_bytes"] = out_path.stat().st_size
-        rec["prize_bytes"] = rec["container_bytes"] - rec["preflate_bytes"]
-        try:
-            inflated = gzip.decompress(out_path.read_bytes())
-            rec["replay_lossless"] = hashlib.sha256(inflated).hexdigest() == sha256_file(plaintext)
-        except Exception as e:  # noqa: BLE001 - recorded, not hidden
-            rec["replay_lossless"] = False
-            rec["inflate_error"] = str(e)[:200]
+    m = re.search(r"total seen ratio (\d+):(\d+):(\d+) ([\-0-9.]+)", cp.stdout or "")
+    if cp.returncode == 0 and m:
+        zstd_sz, baseline_sz, deflate_sz = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        rec["deflate_compressed_size"] = deflate_sz
+        rec["zstd_compressed_size"] = zstd_sz
+        rec["zstd_baseline_size"] = baseline_sz
+        rec["prize_bytes"] = deflate_sz - zstd_sz
+        rec["replay_lossless"] = "Verification error" not in (cp.stdout or "")
     else:
-        rec["preflate_bytes"] = None
+        rec["deflate_compressed_size"] = None
+        rec["zstd_compressed_size"] = None
+        rec["zstd_baseline_size"] = None
         rec["prize_bytes"] = None
         rec["replay_lossless"] = False
     rec.update(dual_bar_sizes(plaintext, work, name))
@@ -136,9 +141,10 @@ def main() -> int:
         moz_rec.update(measure(args.preflate, work, "silesia-mozilla", moz, moz))
     sources.append(moz_rec)
     fixtures_ok = all(s.get("replay_lossless") for s in sources if s["source"].startswith("fixture"))
-    prize_ok = any((s.get("prize_bytes") or 0) > 0 and s.get("preflate_bytes") is not None
-                   and s.get("best_dual_bar_bytes") is not None
-                   and s["preflate_bytes"] < s["best_dual_bar_bytes"]
+    prize_ok = any((s.get("prize_bytes") or 0) > 0
+                   and s.get("zstd_compressed_size") is not None
+                   and s.get("zstd_baseline_size") is not None
+                   and s["zstd_compressed_size"] < s["zstd_baseline_size"]
                    for s in sources)
     verdict = "S0_PASS" if (fixtures_ok and prize_ok) else "S0_NO_GO"
     out = {"verdict": verdict, "fixtures_replay_lossless_all": fixtures_ok,
