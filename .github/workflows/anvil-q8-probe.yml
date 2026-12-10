@@ -77,6 +77,7 @@ jobs:
           clang++-18 -O2 -std=c++17 "$PROTO/zz_probe.cpp" -o "$OUT_DIR/zz_probe_plain"
           clang++-18 -O2 -std=c++17 -fsanitize=undefined,address -fno-sanitize-recover=all \
             "$PROTO/zz_probe.cpp" -o "$OUT_DIR/zz_probe_san"
+          set +e
           : > "$OUT_DIR/zz-results.txt"
           for formula in cur fixed; do
             for z in Z1 Z2 Z3 Z4 Z5 Z6; do
