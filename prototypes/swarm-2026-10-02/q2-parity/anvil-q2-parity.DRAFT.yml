@@ -162,7 +162,7 @@ jobs:
           # libzstd-dev is required: anvil_bench links zstd, and the second build-output
           # corpus slot cannot be materialised without it.
           sudo apt-get install -y --no-install-recommends \
-            clang-18 cmake ninja-build libzstd-dev python3 time
+            clang-18 cmake ninja-build libbrotli-dev libzstd-dev python3 time
 
       - name: Record provenance
         run: |
