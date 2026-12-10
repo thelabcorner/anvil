@@ -50,13 +50,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$OUT_DIR"
+          { echo "workflow_commit_sha=$GITHUB_SHA"; echo "run_attempt=${{ github.run_attempt }}"; } | tee "$OUT_DIR/provenance.txt"
           git clone --quiet https://github.com/microsoft/preflate-rs "$RUNNER_TEMP/preflate-rs"
           git -C "$RUNNER_TEMP/preflate-rs" checkout --quiet "$PREFLATE_SHA"
           got="$(git -C "$RUNNER_TEMP/preflate-rs" rev-parse HEAD)"
           test "$got" = "$PREFLATE_SHA" || { echo "preflate pin drift want=$PREFLATE_SHA got=$got"; exit 1; }
           cargo build --release --manifest-path "$RUNNER_TEMP/preflate-rs/Cargo.toml"
-          bin="$(find "$RUNNER_TEMP/preflate-rs/target/release" -maxdepth 1 -type f -name 'preflate*' -perm -u+x | head -1)"
-          test -n "$bin" && test -x "$bin"
+          ls -la "$RUNNER_TEMP/preflate-rs/target/release" | tee "$OUT_DIR/build-listing.txt"
+          bin=""
+          for cand in preflate_util preflate-rs preflate_rs preflate; do
+            if [ -x "$RUNNER_TEMP/preflate-rs/target/release/$cand" ]; then bin="$RUNNER_TEMP/preflate-rs/target/release/$cand"; break; fi
+          done
+          test -n "$bin" && test -x "$bin" || { echo "preflate binary not found in target/release (see build-listing.txt)"; exit 1; }
           cp "$bin" "$OUT_DIR/preflate_bin"
           {
             echo "workflow_commit_sha=$GITHUB_SHA"
