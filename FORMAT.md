@@ -50,8 +50,13 @@ Block modes:
 - `15`: HOTOP backend (compiled hot-op instruction book; arch, iteration 4 — prototype)
 - `16`: ARI-REF backend (additive arithmetic reference; experiment I8/I9 — **experimental**, encoder gate `--ariref=on`, default OFF; wire provisional/uncommitted at the I9 registry pass)
 - `17`: revision-2 ratio envelope (reversible transform + explicit backend ID)
+- `18`: FastLZ backend (rev-1; greedy parse + V-optimal bucketed offsets (K in {1,16,32}) + PivCo-Huffman streams; requires AVX2+BMI2 build — see FASTLZ-G0-AMENDMENT for pins/accounting)
 
 Unknown modes are rejected.
+
+## FastLZ block (mode 18)
+
+Payload: uvar K (bucket count: 1, 16, or 32); for K>1, K−1 uvar boundary deltas (strictly increasing bucket low bounds from implicit lo0=1); then five PivCo-Huffman byte streams in fixed order — token types (0=literal run, 1=match), length varint bytes (literal: len; match: len−4), literal bytes, bucket ids (K>1 only), position varint bytes (offset − bucket_lo). Each stream: uvar symbol count, uvar present-symbol count, (symbol,len) pairs, uvar chunk count, per-chunk (uvar stream length + PivCo block bytes, ≤32768 symbols/chunk). Decoder rejects fail-closed: bad K, non-monotonic or out-of-block boundaries, position outside its bucket span, offset 0 or beyond current output, length/literal/bucket/position count mismatches, trailing bytes. Match copy uses standard LZ77 overlapping semantics. Per-block CRC in the common framing covers the reconstructed block.
 
 ## Revision 2 ratio envelope (block mode 17)
 
