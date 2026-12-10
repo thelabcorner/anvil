@@ -1,0 +1,110 @@
+# Q7 S0 byte-only oracle (DEFLATE prevalence/prize/producer certifiability).
+# Pin amendment: docs/swarm-2026-10-02/Q7-S0-PIN-AMENDMENT-2026-12-10.md
+# Frozen producer: microsoft/preflate-rs v0.7.6 @ 3bcd33441849a8a25d2b26077128f4e3a88d071b
+# Manual-only, contents:read, SHA-pinned actions, always-upload artifacts.
+# Locked I-P contents are NOT opened by S0 (producer-known fixtures + consumed mozilla only).
+name: ANVIL Q7 S0 oracle (byte-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-q7-s0-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  s0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OUT_DIR: ${{ github.workspace }}/q7s0-results
+      PREFLATE_SHA: 3bcd33441849a8a25d2b26077128f4e3a88d071b
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            brotli xz-utils gzip curl python3 git
+          command -v cargo >/dev/null 2>&1 || {
+            echo "cargo missing; installing stable rustup toolchain"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+              sh -s -- -y --default-toolchain stable --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          }
+          cargo --version
+          rustc --version
+
+      - name: Build pinned preflate-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          git clone --quiet https://github.com/microsoft/preflate-rs "$RUNNER_TEMP/preflate-rs"
+          git -C "$RUNNER_TEMP/preflate-rs" checkout --quiet "$PREFLATE_SHA"
+          got="$(git -C "$RUNNER_TEMP/preflate-rs" rev-parse HEAD)"
+          test "$got" = "$PREFLATE_SHA" || { echo "preflate pin drift want=$PREFLATE_SHA got=$got"; exit 1; }
+          cargo build --release --manifest-path "$RUNNER_TEMP/preflate-rs/Cargo.toml"
+          bin="$(find "$RUNNER_TEMP/preflate-rs/target/release" -maxdepth 1 -type f -name 'preflate*' -perm -u+x | head -1)"
+          test -n "$bin" && test -x "$bin"
+          cp "$bin" "$OUT_DIR/preflate_bin"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "preflate_commit=$got"
+            echo "preflate_binary_sha256=$(sha256sum "$OUT_DIR/preflate_bin" | cut -d' ' -f1)"
+            echo "preflate_binary_name=$(basename "$bin")"
+            cargo --version
+            rustc --version
+            xz --version | head -1
+            brotli --version || true
+            gzip --version | head -1
+            python3 --version
+            uname -a
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Run S0 oracle (byte-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/q7_s0.py --self-test | tee "$OUT_DIR/q7-selftest.txt"
+          python3 tools/q7_s0.py \
+            --preflate "$OUT_DIR/preflate_bin" \
+            --workdir "$OUT_DIR/work" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --out "$OUT_DIR/s0.json"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL Q7 S0 oracle (byte-only)"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- producer pin: preflate-rs v0.7.6 \`$PREFLATE_SHA\`"
+            echo "- locked I-P contents not opened; no timing/frontier claim"
+            if [ -f "$OUT_DIR/s0.json" ]; then
+              echo '```json'; cat "$OUT_DIR/s0.json"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-q7-s0-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 30
