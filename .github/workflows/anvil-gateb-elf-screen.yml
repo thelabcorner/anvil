@@ -68,7 +68,7 @@ jobs:
         run: |
           set +e
           g++ -O2 -std=c++20 -DANVIL_HAVE_LIBSAIS -DANVIL_HAVE_PIVCO \
-            -Ithird_party/libsais/include -Ithird_party/libsais/src -Isrc \
+            -Ithird_party/libsais/include -Ithird_party/libsais/src -Isrc -Isrc/pivco/include -Isrc/pivco/src \
             src/anvil.cpp third_party/libsais/src/libsais.c src/pivco/src/*.c \
             -o "$OUT_DIR/anvil" -lpthread 2> "$OUT_DIR/build.log"
           if [ -x "$OUT_DIR/anvil" ]; then echo "ANVIL_BUILD=PASS" >> "$OUT_DIR/provenance.txt"; sha256sum "$OUT_DIR/anvil" >> "$OUT_DIR/provenance.txt"; else echo "ANVIL_BUILD=FAIL" >> "$OUT_DIR/provenance.txt"; cat "$OUT_DIR/build.log"; fi
