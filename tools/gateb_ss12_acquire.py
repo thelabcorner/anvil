@@ -28,7 +28,7 @@ from gha_fetch_corpus import ENWIK8, SILESIA  # noqa: E402
 COUNTRIES_URL = "https://codeload.github.com/mledoze/countries/tar.gz/5d15c0ff8c87ef2f1f8e944093522d4b2de2dd5b"
 CHINOOK_URL = "https://codeload.github.com/lerocha/chinook-database/tar.gz/7f67772503d71ba90f19283c38e93923addb43fa"
 CHINOOK_SUBJECTS = [
-    "ChinookDatabase/DataSources/ChinookData.json",
+    # ChinookData.json EXCLUDED v2: distinct=1 measured run 48738587435 (packet replacement rule)
     "ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
     "ChinookDatabase/DataSources/Chinook_Sqlite_AutoIncrementPKs.sqlite",
 ]
@@ -117,7 +117,7 @@ def main() -> None:
     failures = []
 
     plans = [
-        ("mledoze-countries", COUNTRIES_URL, ["dist/countries.json"], "countries.json"),
+        ("mledoze-countries", COUNTRIES_URL, ["/countries.json"], None),  # v2: root + dist entries, both explicit subjects
         ("lerocha-chinook", CHINOOK_URL, CHINOOK_SUBJECTS, None),
     ]
     for fam_id, url, suffixes, fallback in plans:
@@ -157,7 +157,7 @@ def main() -> None:
                         "screen_consumed_size_md5_hit": md5_hex(blob) in consumed_size_md5.get(len(blob), set()),
                         "screen_locked1283_hit": s256 in locked_shas,
                     }
-                    staged = args.out / Path(entry).name
+                    staged = args.out / f"{fam_id}__{Path(entry).name}"
                     staged.write_bytes(blob)
                     if not row["distinct_ge_2"]:
                         failures.append(f"{fam_id}:{entry} distinct<2 or derive error")
