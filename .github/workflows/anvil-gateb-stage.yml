@@ -1,0 +1,65 @@
+# Gate B real-corpus staging + hash verification (zero codec, zero sealed access).
+# Stages the subjects pinned by docs/swarm-2026-10-02/GATEB-REAL-LOCK.json:
+# tracked checkout hashes, deterministic synth regeneration, and pinned public
+# Silesia/enwik8 fetches with fail-closed MD5. Never touches sealed I-P.
+
+name: ANVIL Gate B stage and verify
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-stage-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-stage-results
+      LOCK: docs/swarm-2026-10-02/GATEB-REAL-LOCK.json
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Record provenance and tool identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "lock_sha256=$(sha256sum "$LOCK" | cut -d' ' -f1)"
+            echo "build_real_lock_sha256=$(sha256sum tools/build_real_lock.py | cut -d' ' -f1)"
+            echo "stage_verify_sha256=$(sha256sum tools/gateb_stage_verify.py | cut -d' ' -f1)"
+            echo "fetch_corpus_sha256=$(sha256sum tools/gha_fetch_corpus.py | cut -d' ' -f1)"
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Stage and verify lock subjects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_stage_verify.py \
+            --lock "$LOCK" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --out "$OUT_DIR/subjects" \
+            --report "$OUT_DIR/staging-report.json" \
+            2>&1 | tee "$OUT_DIR/stage.log"
+
+      - name: Upload complete staging evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-stage-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
