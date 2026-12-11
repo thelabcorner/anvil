@@ -1,0 +1,115 @@
+# A70 reopening PROFILE diagnostic (diagnostic only; no implementation).
+# Profiles current aux-BWT decode on consumed Silesia dickens/webster with
+# plain/profile interleaved paired reps. No wire change; no candidate claim.
+# Manual-only, contents:read, SHA-pinned actions, always-upload artifacts.
+
+name: ANVIL A70 profile diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-a70-profile-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OUT_DIR: ${{ github.workspace }}/a70-profile-results
+      BUILD_PLAIN: build-a70-plain
+      BUILD_PROF: build-a70-profile
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 cmake ninja-build libbrotli-dev libzstd-dev \
+            brotli xz-utils zstd python3 curl util-linux
+
+      - name: Build plain and stage-profile ANVIL binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cmake -S . -B "$BUILD_PLAIN" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF \
+            -DANVIL_STAGE_PROFILE=OFF
+          cmake --build "$BUILD_PLAIN" --parallel 4 --target anvil
+          cmake -S . -B "$BUILD_PROF" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF \
+            -DANVIL_STAGE_PROFILE=ON
+          cmake --build "$BUILD_PROF" --parallel 4 --target anvil
+          test -x "$BUILD_PLAIN/anvil" && test -x "$BUILD_PROF/anvil"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "src_blob=$(git rev-parse "HEAD:src/anvil.cpp")"
+            echo "driver_sha256=$(sha256sum tools/gateb_a70_profile.py | cut -d' ' -f1)"
+            echo "q4b_driver_sha256=$(sha256sum tools/q4b_run.py | cut -d' ' -f1)"
+            echo "anvil_plain_sha256=$(sha256sum "$BUILD_PLAIN/anvil" | cut -d' ' -f1)"
+            echo "anvil_profile_sha256=$(sha256sum "$BUILD_PROF/anvil" | cut -d' ' -f1)"
+            echo "config=encode plain --parse=ratio --ratio-backend=bwt --bwt-aux=on; decode profile+plain interleaved taskset -c 0"
+            echo "corpora=consumed Silesia dickens/webster only (diagnostic; not held-out)"
+            uname -a
+            lscpu | head -30
+            grep -m1 '^flags' /proc/cpuinfo || true
+            clang-18 --version | head -1
+            cmake --version | head -1
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Run A70 profile diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_a70_profile.py --self-test | tee "$OUT_DIR/a70-selftest.txt"
+          python3 tools/gateb_a70_profile.py \
+            --anvil-profile "$GITHUB_WORKSPACE/$BUILD_PROF/anvil" \
+            --anvil-plain "$GITHUB_WORKSPACE/$BUILD_PLAIN/anvil" \
+            --workdir "$OUT_DIR/work" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --out "$OUT_DIR/profile-results.json"
+
+      - name: Write job summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "# ANVIL A70 profile diagnostic (diagnostic only)"
+            echo
+            echo "- workflow commit: \`$GITHUB_SHA\`"
+            echo "- reopening criterion: median (index+lf)/total > 0.723 AND bootstrap CI95 lower > 0.723 on BOTH files"
+            if [ -f "$OUT_DIR/profile-results.json" ]; then
+              echo '```json'; python3 -c "import json;d=json.load(open('$OUT_DIR/profile-results.json'));print(json.dumps({'verdict':d['verdict'],'medians':{k:v['median_candidate_index_plus_lf'] for k,v in d['files'].items()},'ci95':{k:v['candidate_bootstrap_ci95'] for k,v in d['files'].items()}},indent=2))"; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-a70-profile-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
