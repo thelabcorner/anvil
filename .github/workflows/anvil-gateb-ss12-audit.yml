@@ -99,7 +99,7 @@ jobs:
           python3 - "$OUT_DIR/audit-out/admissibility-report.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1], encoding="utf-8"))
-          gates = {g["gate"]: g["status"] for g in r.get("gates", [])}
+          gates = {g["gate_id"]: g["status"] for g in r.get("gates", [])}
           c9_rows = [x for x in r.get("not_evaluated", []) if x.get("criterion") == "c9"]
           c9_edges = [e for e in r.get("conflict_edges", []) if e.get("criterion") == "c9"]
           print("Q1A-8=", gates.get("Q1A-8"), "c9_edges=", len(c9_edges),
