@@ -106,7 +106,7 @@ def main() -> None:
     lock = build_lock(args.repo_root.resolve())
     text = json.dumps(lock, indent=2, sort_keys=True) + "\n"
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(text, encoding="utf-8")
+    args.out.write_bytes(text.encode())  # bytes: no CRLF translation drift
     sha = hashlib.sha256(text.encode()).hexdigest()
     print(f"wrote {args.out} sha256={sha}")
     print(f"subjects={lock['subject_counts']} fetchable_pinned={lock['fetchable_pinned_count']}")
