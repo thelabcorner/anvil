@@ -1,0 +1,63 @@
+# Gate B independence extension over locked families (hash + record-set screens).
+# Re-downloads publisher/commit-pinned archives, hash-verifies subjects,
+# intersects c9 record sets against tracked dev corpora. No codec evaluation.
+
+name: ANVIL Gate B independence check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-independence-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  independence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-ind-results
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Record provenance and tool identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "ind_tool_sha256=$(sha256sum tools/gateb_independence.py | cut -d' ' -f1)"
+            echo "c9_tool_sha256=$(sha256sum tools/c9_containment.py | cut -d' ' -f1)"
+            echo "exe_lock_sha256=$(sha256sum docs/swarm-2026-10-02/GATEB-EXE-LOCK.json | cut -d' ' -f1)"
+            echo "data_lock_sha256=$(sha256sum docs/swarm-2026-10-02/GATEB-DATA-LOCK.json | cut -d' ' -f1)"
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Run independence screens
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_independence.py \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --exe-lock docs/swarm-2026-10-02/GATEB-EXE-LOCK.json \
+            --data-lock docs/swarm-2026-10-02/GATEB-DATA-LOCK.json \
+            --report "$OUT_DIR/independence-report.json" \
+            2>&1 | tee "$OUT_DIR/independence.log"
+
+      - name: Upload complete independence evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-independence-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
