@@ -1,0 +1,63 @@
+# Gate B c9 containment computation (Q1A-C9 adjudication section 4).
+# Computes cross-container containment over already-open, lock-verified bytes
+# only. Zero codec/network/sealed-byte/archive-decompression counters.
+
+name: ANVIL Gate B c9 containment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-c9-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  c9:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-c9-results
+      LOCK: docs/swarm-2026-10-02/GATEB-REAL-LOCK.json
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Record provenance and tool identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "lock_sha256=$(sha256sum "$LOCK" | cut -d' ' -f1)"
+            echo "c9_tool_sha256=$(sha256sum tools/c9_containment.py | cut -d' ' -f1)"
+            echo "frozen_q1a_tool_sha256=$(sha256sum prototypes/swarm-2026-10-02/q1a-corpus-lock/space-bunny/q1a_corpus_lock.py | cut -d' ' -f1)"
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Compute c9 containment over open bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/c9_containment.py \
+            --corpus-dir tests/corpus \
+            --lock "$LOCK" \
+            --report "$OUT_DIR/c9-report.json" \
+            --min-records 2 \
+            2>&1 | tee "$OUT_DIR/c9.log"
+
+      - name: Upload complete c9 evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-c9-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
