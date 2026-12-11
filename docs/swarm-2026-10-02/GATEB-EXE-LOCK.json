@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "purpose": "Replacement independent executable families for Gate B (c3/c4/c5 residue over unrecoverable PE subjects). Archive pins below are publisher-authoritative and were recorded before any codec run; extracted .exe hashes recorded at acquisition (results PR) become subject pins before any codec evaluation. No codec evaluation is authorized by this lock.",
+  "promotion_authoritative": false,
+  "role": "heldout_candidate_sealed_until_G1_PASS_plus_G2_amendment",
+  "families": [
+    {
+      "id": "E-CMAKE-3.30.5",
+      "publisher": "Kitware, Inc. (cmake.org)",
+      "license": "BSD-3-Clause (CMake)",
+      "url": "https://cmake.org/files/v3.30/cmake-3.30.5-windows-x86_64.zip",
+      "size": 45417243,
+      "sha256": "5ab6e1faf20256ee4f04886597e8b6c3b1bd1297b58a68a58511af013710004b",
+      "pin_evidence": "official https://cmake.org/files/v3.30/cmake-3.30.5-SHA-256.txt fetched 2026-12-11; HEAD size 45417243 also verified",
+      "expected_subjects": "zip entries bin/cmake.exe (primary), bin/cpack.exe, bin/ctest.exe; acquisition enumerates all .exe entries"
+    },
+    {
+      "id": "E-MINGIT-2.56.1.2",
+      "publisher": "Git for Windows (git-for-windows/git)",
+      "license": "GPL-2.0 (Git)",
+      "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+      "size": 52686313,
+      "sha256": "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+      "pin_evidence": "GitHub API asset digest sha256:e9a9cad9... for tag v2.56.1.windows.2 (releases/latest queried 2026-12-11)",
+      "expected_subjects": "zip .exe entries (git.exe and mingw64/bin helpers); acquisition enumerates all .exe entries"
+    }
+  ],
+  "role_firewall": {
+    "heldout_candidate_sealed_until_G1": ["E-CMAKE-3.30.5 subjects", "E-MINGIT-2.56.1.2 subjects"],
+    "dev_consumed_inadmissible_as_heldout": "all tests/corpus tracked subjects (generated.*, synth-*, doc.md, src.cpp, random.bin), Silesia-12, enwik8 (consumed benchmarks), PR74-PR78 scout corpora",
+    "sealed_untouched": "AITDCC 2026 Testing I-P (GATEB-ACQUISITION-LOCK.json)",
+    "not_retrievable_originals": "anvil.exe, anvil_bench.exe, pe-git/ninja/notepad/python/where/winver.exe (PR #74 evidence)"
+  },
+  "counters_required": {"codec_invocations": 0, "sealed_byte_reads": 0, "sealed_network_fetches": 0}
+}
