@@ -63,15 +63,19 @@ jobs:
           xz --version >> "$OUT_DIR/provenance.txt" 2>&1 || true
           zstd --version >> "$OUT_DIR/provenance.txt" 2>&1 || true
 
-      - name: Build ANVIL from pinned source
+      - name: Build ANVIL from pinned source (proven cmake recipe)
         shell: bash
         run: |
           set +e
-          g++ -O2 -std=c++20 -DANVIL_HAVE_LIBSAIS -DANVIL_HAVE_PIVCO \
-            -Ithird_party/libsais/include -Ithird_party/libsais/src -Isrc -Isrc/pivco/include -Isrc/pivco/src \
-            src/anvil.cpp third_party/libsais/src/libsais.c src/pivco/src/*.c \
-            -o "$OUT_DIR/anvil" -lpthread 2> "$OUT_DIR/build.log"
-          if [ -x "$OUT_DIR/anvil" ]; then echo "ANVIL_BUILD=PASS" >> "$OUT_DIR/provenance.txt"; sha256sum "$OUT_DIR/anvil" >> "$OUT_DIR/provenance.txt"; else echo "ANVIL_BUILD=FAIL" >> "$OUT_DIR/provenance.txt"; cat "$OUT_DIR/build.log"; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang-18 cmake ninja-build libbrotli-dev libzstd-dev brotli xz-utils zstd python3 2> "$OUT_DIR/apt.log"
+          cmake -S . -B "$OUT_DIR/build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DANVIL_BUILD_NATIVE_BENCH=OFF 2> "$OUT_DIR/build.log"
+          cmake --build "$OUT_DIR/build" --parallel 4 --target anvil >> "$OUT_DIR/build.log" 2>&1
+          if [ -x "$OUT_DIR/build/anvil" ]; then cp "$OUT_DIR/build/anvil" "$OUT_DIR/anvil"; echo "ANVIL_BUILD=PASS" >> "$OUT_DIR/provenance.txt"; sha256sum "$OUT_DIR/anvil" >> "$OUT_DIR/provenance.txt"; clang-18 --version | head -1 >> "$OUT_DIR/provenance.txt"; else echo "ANVIL_BUILD=FAIL" >> "$OUT_DIR/provenance.txt"; cat "$OUT_DIR/build.log"; fi
 
       - name: Byte-only screen on SCREEN partition
         shell: bash

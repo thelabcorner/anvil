@@ -1,0 +1,5 @@
+# ELF Screen Run 2 Results + Second Narrow Re-Authorization (2026-12-10)
+
+**Status:** RUN 2 FAILED (second build defect); custody re-verified identical. Fixes applied; exactly one further corrective dispatch authorized herein. Frontier tuple unchanged **435/28/5/0**.
+
+Run `48746792439` (head `f241ce0b…`, PR #105): custody-report SHA-256 identical to run 1 (`3ae7959d…` — same archive, same partition), screen-report `ef5be0ff…`, provenance `da2c0e77…` (all recomputed locally). Reference bars landed this run (q11 default-window now present per file; bz2/xz/zstd same-job). ANVIL_BUILD=FAIL again: g++ compiles pivco `.c` sources as C++, where `goto done` crossing initializations is an error (`shake_lengths.c:553`). Proven in-repo recipe is cmake+clang-18 per-file C/CXX separation (`anvil-fastlz-oracle.yml` lines 36-49, run 48540370088). This PR replaces the build step with that recipe verbatim (apt pins recorded in-job; target `anvil`) and authorizes exactly one further dispatch. Run 2 precursor retained as failure evidence; no scope/threshold/partition change.
