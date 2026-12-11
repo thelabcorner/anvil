@@ -82,7 +82,8 @@ def main() -> None:
             refs = {}
             if shutil.which("brotli"):
                 refs["brotli_q1"] = run_bytes(lambda f: ["brotli", "-q", "1", "-c", str(f)], infile, tmp / "o1")
-                refs["brotli_q11_lgwin30"] = run_bytes(lambda f: ["brotli", "-q", "11", "--lgwin", "30", "-c", str(f)], infile, tmp / "o2")
+                # brotli API window cap is 24 (16MiB); all SCREEN files are <16MiB so lgwin30==default window here (DERIVED)
+                refs["brotli_q11"] = run_bytes(lambda f: ["brotli", "-q", "11", "-c", str(f)], infile, tmp / "o2")
             if shutil.which("xz"):
                 refs["xz_9e"] = run_bytes(lambda f: ["xz", "-9e", "-c", str(f)], infile, tmp / "o3")
             if shutil.which("zstd"):
