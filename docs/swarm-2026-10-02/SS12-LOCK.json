@@ -1,0 +1,114 @@
+{
+  "counters": {
+    "codec_invocations": 0,
+    "sealed_byte_reads": 0,
+    "sealed_network_fetches": 0
+  },
+  "families": [
+    {
+      "archive_sha256": "871501b695949309ede2a7879356213156444f50c080c9602a7687e650152414",
+      "archive_size": 5942120,
+      "detail": "",
+      "id": "mledoze-countries",
+      "license_evidence": [
+        {
+          "entry": "countries-5d15c0ff8c87ef2f1f8e944093522d4b2de2dd5b/LICENSE",
+          "sha256": "a221a27af5e4ef5a9cecce097c718c28f1aaf7d368cb57c994aa447c68d9defc",
+          "size": 25313
+        }
+      ],
+      "status": "ACQUIRED",
+      "url": "https://codeload.github.com/mledoze/countries/tar.gz/5d15c0ff8c87ef2f1f8e944093522d4b2de2dd5b"
+    },
+    {
+      "archive_sha256": "9761d8a587a8ebe01d26be44f670382ac8937833c9d076132365bbb961ea0272",
+      "archive_size": 3026939,
+      "detail": "",
+      "id": "lerocha-chinook",
+      "license_evidence": [
+        {
+          "entry": "chinook-database-7f67772503d71ba90f19283c38e93923addb43fa/LICENSE.md",
+          "sha256": "5064d720db431474b0a0b0cef9d2b5e362b6c6f80602b35c6443b07cbc979f77",
+          "size": 1117
+        }
+      ],
+      "status": "ACQUIRED",
+      "url": "https://codeload.github.com/lerocha/chinook-database/tar.gz/7f67772503d71ba90f19283c38e93923addb43fa"
+    }
+  ],
+  "promotion_authoritative": false,
+  "purpose": "SS12 OPEN structured pair-set lock (packet GATEB-SS12-PACKET-2026-12-10.md S2); subjects hash-locked before any audit/codec use",
+  "role": "open_audit_subjects_not_heldout",
+  "schema_version": 1,
+  "selection_rule": "distinct>=2 asserted from bytes at lock-build (frozen SS4.4 applicability, prospective)",
+  "subjects": [
+    {
+      "derive_error": null,
+      "distinct_count": 250,
+      "distinct_ge_2": true,
+      "entry": "countries-5d15c0ff8c87ef2f1f8e944093522d4b2de2dd5b/countries.json",
+      "family": "mledoze-countries",
+      "file": "countries.json",
+      "framing": "json-document",
+      "md5": "9c0fa684e7cab79108159cae1c67896c",
+      "record_count": 250,
+      "record_set_sha256": "0fae295cb890e3199e2d7286eefdafc3df89e9ab509ed63a99914afab6967bc8",
+      "screen_checksum24_hit": false,
+      "screen_consumed_size_md5_hit": false,
+      "screen_locked1283_hit": false,
+      "sha256": "c48c0d479fc71799c8f5b1b1a6eee4a4a6a86f626c29b9db62b542bf1b8d8741",
+      "size": 1398218
+    },
+    {
+      "derive_error": null,
+      "distinct_count": 250,
+      "distinct_ge_2": true,
+      "entry": "countries-5d15c0ff8c87ef2f1f8e944093522d4b2de2dd5b/dist/countries.json",
+      "family": "mledoze-countries",
+      "file": "countries.json",
+      "framing": "json-document",
+      "md5": "cfeb9c0a197189ccedc8728fda89f436",
+      "record_count": 250,
+      "record_set_sha256": "8468f50a47b932717a0e659763d3e283a5f5ad89b48ff6f7d8c4ea651548a39c",
+      "screen_checksum24_hit": false,
+      "screen_consumed_size_md5_hit": false,
+      "screen_locked1283_hit": false,
+      "sha256": "400504c27205c592f759c199cfc77eb3fc29ce058aab79fedc64c0cbd7575b7f",
+      "size": 787843
+    },
+    {
+      "derive_error": null,
+      "distinct_count": 15652,
+      "distinct_ge_2": true,
+      "entry": "chinook-database-7f67772503d71ba90f19283c38e93923addb43fa/ChinookDatabase/DataSources/Chinook_Sqlite.sqlite",
+      "family": "lerocha-chinook",
+      "file": "Chinook_Sqlite.sqlite",
+      "framing": "sqlite",
+      "md5": "99fe99c99d23033719bf9e277291e351",
+      "record_count": 66439,
+      "record_set_sha256": "8a2a5d6cfa531d65943146d62c554325cc5711fb5dbee4efe8416f05fcbacd1a",
+      "screen_checksum24_hit": false,
+      "screen_consumed_size_md5_hit": false,
+      "screen_locked1283_hit": false,
+      "sha256": "7651ba378ac2fcd0dfc3c66fb101f7a7eed3ba39a612ec642b96e20702061f15",
+      "size": 1007616
+    },
+    {
+      "derive_error": null,
+      "distinct_count": 15662,
+      "distinct_ge_2": true,
+      "entry": "chinook-database-7f67772503d71ba90f19283c38e93923addb43fa/ChinookDatabase/DataSources/Chinook_Sqlite_AutoIncrementPKs.sqlite",
+      "family": "lerocha-chinook",
+      "file": "Chinook_Sqlite_AutoIncrementPKs.sqlite",
+      "framing": "sqlite",
+      "md5": "367a516cdce3036a13d69d0ac572d3ab",
+      "record_count": 66459,
+      "record_set_sha256": "be3cd19a891305ecc54ceda334b7791e51f5f450aadfb2f75717abb0de6fed9d",
+      "screen_checksum24_hit": false,
+      "screen_consumed_size_md5_hit": false,
+      "screen_locked1283_hit": false,
+      "sha256": "bd161873d262799877a813d24f269a9e5c5fab07e1bb131620871570455fc678",
+      "size": 1011712
+    }
+  ]
+}

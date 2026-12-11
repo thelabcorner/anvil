@@ -1,0 +1,123 @@
+# SS12 single authorized audit dispatch (packet S5.3): patched-tool audit over
+# the freshly acquired OPEN pair-set subject root. Byte computation only;
+# zero codec/network/sealed/decompression counters asserted in semantics.
+
+name: ANVIL Gate B SS12 audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-ss12-audit-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-ss12-audit-results
+      PATCHED: prototypes/swarm-2026-10-02/q1a-corpus-lock/space-bunny/q1a_corpus_lock_patched.py
+      FROZEN: prototypes/swarm-2026-10-02/q1a-corpus-lock/space-bunny/q1a_corpus_lock.py
+      LOCK: docs/swarm-2026-10-02/SS12-Q1A-LOCK.json
+      TOMB: docs/swarm-2026-10-02/SS12-Q1A-TOMBSTONE.json
+      EXPECTED_PATCHED_BLOB: 8fde00e7e601f24aacd4aa7ef4e8f9bfc25f38ed
+      EXPECTED_PATCHED_SHA256: 11eda04252500727c45ecff766dbd0eb9e1132b82b14f2d81ca8b84bc5c17033
+      EXPECTED_FROZEN_BLOB: 0d2467c719daef37d301fa221fb8b4b3d069934b
+      EXPECTED_FROZEN_SHA256: c0c027e15f2a572d2816396129a1d0ed950bdd86dbf84d3c3d1e6310ccb399a4
+      EXPECTED_LOCK_SHA256: 6d47f415be89d6a6ee73cd7715a7b6a8acbf694a6cc1ea97a509141e9e17e676
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Assert source and lock identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          test "$(git rev-parse "HEAD:$PATCHED")" = "$EXPECTED_PATCHED_BLOB"
+          test "$(git rev-parse "HEAD:$FROZEN")" = "$EXPECTED_FROZEN_BLOB"
+          test "$(sha256sum "$PATCHED" | cut -d' ' -f1)" = "$EXPECTED_PATCHED_SHA256"
+          test "$(sha256sum "$FROZEN" | cut -d' ' -f1)" = "$EXPECTED_FROZEN_SHA256"
+          test "$(sha256sum "$LOCK" | cut -d' ' -f1)" = "$EXPECTED_LOCK_SHA256"
+          test -z "$(git status --porcelain)"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "patched_blob=$EXPECTED_PATCHED_BLOB"
+            echo "patched_sha256=$EXPECTED_PATCHED_SHA256"
+            echo "frozen_blob=$EXPECTED_FROZEN_BLOB"
+            echo "lock_sha256=$EXPECTED_LOCK_SHA256"
+            echo "tombstone_sha256=$(sha256sum "$TOMB" | cut -d' ' -f1)"
+            echo "acquire_tool_sha256=$(sha256sum tools/gateb_ss12_acquire.py | cut -d' ' -f1)"
+            uname -a
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Patched selftest anchor
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PATCHED" selftest | tee "$OUT_DIR/selftest.txt"
+          grep -F "Q1a self-test: 141 checks, 0 failed" "$OUT_DIR/selftest.txt"
+
+      - name: Re-acquire SS12 subjects under lock pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_ss12_acquire.py \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --locked-hashes docs/swarm-2026-10-02/LOCKED-SUBJECT-HASHES.json \
+            --out "$OUT_DIR/subjects" \
+            --report "$OUT_DIR/acquire-report.json" \
+            --lock-out "$OUT_DIR/SS12-LOCK-rerun.json" \
+            2>&1 | tee "$OUT_DIR/acquire.log"
+
+      - name: Run patched-tool audit over subject root
+        shell: bash
+        run: |
+          set +e
+          python3 "$PATCHED" audit \
+            --lock "$LOCK" \
+            --tombstone "$TOMB" \
+            --subject-root "$OUT_DIR/subjects" \
+            --emit-dir "$OUT_DIR/audit-out" \
+            > "$OUT_DIR/audit.log" 2>&1
+          echo "audit_exit=$?" | tee -a "$OUT_DIR/audit.log"
+          test -s "$OUT_DIR/audit-out/admissibility-report.json"
+
+      - name: Assert Q1A-8 semantics
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$OUT_DIR/audit-out/admissibility-report.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1], encoding="utf-8"))
+          gates = {g["gate"]: g["status"] for g in r.get("gates", [])}
+          c9_rows = [x for x in r.get("not_evaluated", []) if x.get("criterion") == "c9"]
+          c9_edges = [e for e in r.get("conflict_edges", []) if e.get("criterion") == "c9"]
+          print("Q1A-8=", gates.get("Q1A-8"), "c9_edges=", len(c9_edges),
+                "c9_verified=", sum(1 for e in c9_edges if e.get("verified") is True),
+                "c9_not_evaluated=", len(c9_rows), "verdict=", r.get("verdict", {}).get("status"))
+          assert gates.get("Q1A-8") == "pass", "Q1A-8 did not pass"
+          assert not c9_rows, "c9 not_evaluated rows remain"
+          assert all(e.get("verified") is True for e in c9_edges), "unverified c9 edge remains"
+          c = r.get("counters", {})
+          assert c.get("zero_network") and c.get("zero_codec") and c.get("zero_sealed_bytes") and c.get("zero_archive_decompression"), "zero counters violated"
+          print("SS12 AUDIT SEMANTICS: PASS")
+          PY
+
+      - name: Upload complete audit evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-ss12-audit-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
