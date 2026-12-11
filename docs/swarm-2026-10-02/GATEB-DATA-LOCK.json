@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "purpose": "Independent structured + numeric held-out candidate families for Gate B. URLs are immutable commit-pinned codeload tarballs (full commit SHA in URL); archive SHA-256 is recorded at acquisition and becomes the pin before any codec run (no expected_sha256 pre-pin exists publisher-side for these archives; pin strength documented per family). No codec evaluation is authorized by this lock.",
+  "promotion_authoritative": false,
+  "role": "heldout_candidate_sealed_until_G1_PASS_plus_G2_amendment",
+  "families": [
+    {
+      "id": "S-JSONSUITE",
+      "lane": "structured",
+      "publisher": "JSON Schema organization (json-schema-org/JSON-Schema-Test-Suite)",
+      "license": "MIT (GitHub repo license spdx_id MIT, queried 2026-12-11)",
+      "url": "https://codeload.github.com/json-schema-org/JSON-Schema-Test-Suite/tar.gz/c03f61e290a7f2d36f31ec16d2570c391c594797",
+      "ref_commit": "c03f61e290a7f2d36f31ec16d2570c391c594797",
+      "pin_strength": "immutable full-commit-ref URL; archive sha256 recorded at acquisition (publisher publishes no archive digest)",
+      "subject_extensions": [".json"],
+      "expected_size": null,
+      "expected_sha256": null
+    },
+    {
+      "id": "S-PLOTLY-NUMERIC",
+      "lane": "numeric",
+      "publisher": "Plotly (plotly/datasets)",
+      "license": "MIT (GitHub repo license spdx_id MIT, queried 2026-12-11)",
+      "url": "https://codeload.github.com/plotly/datasets/tar.gz/0c447c47b757ad74edecab31f0d72f849d2e67c2",
+      "ref_commit": "0c447c47b757ad74edecab31f0d72f849d2e67c2",
+      "pin_strength": "immutable full-commit-ref URL; archive sha256 recorded at acquisition (publisher publishes no archive digest)",
+      "subject_extensions": [".csv", ".tsv"],
+      "expected_size": null,
+      "expected_sha256": null
+    }
+  ],
+  "role_firewall": {
+    "heldout_candidate_sealed_until_G1": ["S-JSONSUITE subjects", "S-PLOTLY-NUMERIC subjects", "E-CMAKE-3.30.5 subjects (GATEB-EXE-LOCK.json)", "E-MINGIT-2.56.1.2 subjects (GATEB-EXE-LOCK.json)"],
+    "dev_consumed_inadmissible_as_heldout": "all tests/corpus tracked subjects (generated.*, synth-*, doc.md, src.cpp, random.bin), Silesia-12, enwik8",
+    "sealed_untouched": "AITDCC 2026 Testing I-P (GATEB-ACQUISITION-LOCK.json)"
+  },
+  "counters_required": {"codec_invocations": 0, "sealed_byte_reads": 0, "sealed_network_fetches": 0}
+}
