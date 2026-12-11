@@ -157,7 +157,7 @@ def main() -> None:
                         "screen_consumed_size_md5_hit": md5_hex(blob) in consumed_size_md5.get(len(blob), set()),
                         "screen_locked1283_hit": s256 in locked_shas,
                     }
-                    staged = args.out / f"{fam_id}__{Path(entry).name}"
+                    staged = args.out / f"{fam_id}__{s256[:8]}__{Path(entry).name}"
                     staged.write_bytes(blob)
                     if not row["distinct_ge_2"]:
                         failures.append(f"{fam_id}:{entry} distinct<2 or derive error")
