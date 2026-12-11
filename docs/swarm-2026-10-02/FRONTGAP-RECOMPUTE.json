@@ -1,0 +1,261 @@
+{
+  "artifact_sha256": {
+    "fastlz-oracle.json": {
+      "pin_match": true,
+      "sha256": "ea56766a21cdeb1319e5e72bb32495640658e0b7d758600acaf91982871a1281"
+    },
+    "fasttier-oracle.json": {
+      "pin_match": true,
+      "sha256": "3bfaa0df20325fc5c63559924585e5d6150399b913768c8440204b3b76af8f15"
+    },
+    "g05-results.json": {
+      "pin_match": true,
+      "sha256": "0234c7ce13fbb886bda7a1e25e0cece824b36136030f4050f542a0781da51e2f"
+    },
+    "paired-results.json": {
+      "pin_match": true,
+      "sha256": "be9392a5d7ec46ab43b4593187984d80f8ee94fe1bd0f55687c4d24fa8d0923e"
+    },
+    "q4b-results.json": {
+      "pin_match": true,
+      "sha256": "dfd1a0dbdb6d6c0a92fd296ef04af28105c5935a988eb1fc9b3c186d232bbcf5"
+    }
+  },
+  "inputs": {
+    "fastlz_bytes": {
+      "admissibility": "ADMISSIBLE for bytes only (same-job deterministic bytes; no timing claim)",
+      "rows": {
+        "generated.json": {
+          "fastlz_vs_q11lgwin30_ratio": 1.7655922398767272,
+          "fastlz_vs_q1_ratio": 1.0367565803623742,
+          "q11lgwin30_bytes": 79174,
+          "xz9e_bytes": 76952
+        },
+        "generated.jsonl": {
+          "fastlz_vs_q11lgwin30_ratio": 1.9110609480812641,
+          "fastlz_vs_q1_ratio": 1.0920306844824839,
+          "q11lgwin30_bytes": 150620,
+          "xz9e_bytes": 153536
+        },
+        "generated.log": {
+          "fastlz_vs_q11lgwin30_ratio": 2.5073461219309805,
+          "fastlz_vs_q1_ratio": 1.0836559253203946,
+          "q11lgwin30_bytes": 81948,
+          "xz9e_bytes": 77356
+        },
+        "generated.sqlite": {
+          "fastlz_vs_q11lgwin30_ratio": 2.262483643236781,
+          "fastlz_vs_q1_ratio": 1.0555843085627572,
+          "q11lgwin30_bytes": 185703,
+          "xz9e_bytes": 170032
+        }
+      }
+    },
+    "fasttier_oracle_bytes": {
+      "admissibility": "ADMISSIBLE for bytes only (same-job deterministic bytes)",
+      "rows": {
+        "generated.json": {
+          "brotli_q11_lgwin30_bytes": 79174,
+          "brotli_q1_bytes": 134833,
+          "shape_bytes": 92300,
+          "sparse_bytes": 120566,
+          "xz9e_bytes": 76952
+        },
+        "generated.jsonl": {
+          "brotli_q11_lgwin30_bytes": 150620,
+          "brotli_q1_bytes": 263586,
+          "shape_bytes": 195919,
+          "sparse_bytes": 221596,
+          "xz9e_bytes": 153536
+        },
+        "generated.log": {
+          "brotli_q11_lgwin30_bytes": 81948,
+          "brotli_q1_bytes": 189610,
+          "shape_bytes": 129739,
+          "sparse_bytes": 175723,
+          "xz9e_bytes": 77356
+        },
+        "generated.sqlite": {
+          "brotli_q11_lgwin30_bytes": 185703,
+          "brotli_q1_bytes": 398026,
+          "shape_bytes": 358011,
+          "sparse_bytes": 363364,
+          "xz9e_bytes": 170032
+        }
+      }
+    },
+    "pareto_verdict_csv_generated_json": {
+      "admissibility": "INADMISSIBLE for citation (tracked summary CSV; local-regime absolute MB/s; no raw reps, no paired fingerprint)",
+      "rows": [
+        {
+          "codec": "anvil-mdl-rans",
+          "decode_MBps": "112.815",
+          "encode_MBps": "1.06",
+          "ratio": "0.108"
+        },
+        {
+          "codec": "anvil-mdl-rans-l0",
+          "decode_MBps": "154.874",
+          "encode_MBps": "1.3",
+          "ratio": "0.108"
+        },
+        {
+          "codec": "anvil-mdl-rans-l001",
+          "decode_MBps": "155.235",
+          "encode_MBps": "1.329",
+          "ratio": "0.108"
+        },
+        {
+          "codec": "anvil-shape-rans",
+          "decode_MBps": "156.166",
+          "encode_MBps": "1.004",
+          "ratio": "0.112"
+        },
+        {
+          "codec": "anvil-shape-rans-l0",
+          "decode_MBps": "180.362",
+          "encode_MBps": "0.979",
+          "ratio": "0.112"
+        }
+      ]
+    },
+    "q4b_stage_shares": {
+      "admissibility": "ADMISSIBLE for stage shares (per-rep stage counters retained)",
+      "rows": {
+        "dickens": {
+          "amdahl_cap_eliminate_post": 3.6872272366614536,
+          "artifact_median_share_post": 0.7287934982533283,
+          "post_share_median_recomputed": 0.7287934982533283,
+          "reps_scored": 7
+        },
+        "webster": {
+          "amdahl_cap_eliminate_post": 2.2106980801292844,
+          "artifact_median_share_post": 0.5476541962068747,
+          "post_share_median_recomputed": 0.5476541962068747,
+          "reps_scored": 7
+        }
+      }
+    },
+    "s1_shape_paired": {
+      "admissibility": "ADMISSIBLE (same-job paired, raw reps retained, seed/warmups recorded)",
+      "rows": {
+        "q1:generated.json": {
+          "bytes_ratio": 0.6845505180482523,
+          "cand_bytes": 92300,
+          "dec_geo_vs_ref": 1.4439474870940738,
+          "enc_geo_vs_ref": 93.86896614442284,
+          "ref_bytes": 134833,
+          "reps": 7
+        },
+        "q1:generated.jsonl": {
+          "bytes_ratio": 0.7432830271713976,
+          "cand_bytes": 195919,
+          "dec_geo_vs_ref": 1.267567941014937,
+          "enc_geo_vs_ref": 213.8591493716437,
+          "ref_bytes": 263586,
+          "reps": 7
+        },
+        "q1:generated.log": {
+          "bytes_ratio": 0.6842413374822003,
+          "cand_bytes": 129739,
+          "dec_geo_vs_ref": 1.358538910968702,
+          "enc_geo_vs_ref": 147.6283254762162,
+          "ref_bytes": 189610,
+          "reps": 7
+        },
+        "q1:generated.sqlite": {
+          "bytes_ratio": 0.8994663665187701,
+          "cand_bytes": 358011,
+          "dec_geo_vs_ref": 2.080836948841097,
+          "enc_geo_vs_ref": 141.5144330529256,
+          "ref_bytes": 398026,
+          "reps": 7
+        },
+        "q4:generated.json": {
+          "bytes_ratio": 0.670906778121025,
+          "cand_bytes": 92300,
+          "dec_geo_vs_ref": 1.655612410762579,
+          "enc_geo_vs_ref": 47.15187812038627,
+          "ref_bytes": 137575,
+          "reps": 7
+        },
+        "q4:generated.jsonl": {
+          "bytes_ratio": 0.859501195463818,
+          "cand_bytes": 195919,
+          "dec_geo_vs_ref": 1.7963134789060988,
+          "enc_geo_vs_ref": 75.15678368313947,
+          "ref_bytes": 227945,
+          "reps": 7
+        },
+        "q4:generated.log": {
+          "bytes_ratio": 0.5854304575995091,
+          "cand_bytes": 129739,
+          "dec_geo_vs_ref": 1.796394779904935,
+          "enc_geo_vs_ref": 52.19498066549011,
+          "ref_bytes": 221613,
+          "reps": 7
+        },
+        "q4:generated.sqlite": {
+          "bytes_ratio": 1.2752358935816286,
+          "cand_bytes": 358011,
+          "dec_geo_vs_ref": 2.975949030248283,
+          "enc_geo_vs_ref": 57.99111577584064,
+          "ref_bytes": 280741,
+          "reps": 7
+        }
+      }
+    },
+    "sparse_g05": {
+      "admissibility": "SCOUT-ONLY (3 reps, 1 warmup, medians; not citation-grade paired protocol)",
+      "artifact_geo_decode": 1.7567945571338859,
+      "artifact_geo_encode": 21.01047798637723,
+      "recomputed_geo_decode": 1.7567945571338859,
+      "recomputed_geo_encode": 21.01047798637723,
+      "rows": {
+        "generated.json": {
+          "artifact_dec_ratio": 1.780669105518292,
+          "artifact_enc_ratio": 17.823403574054645,
+          "cand_bytes": 120566,
+          "dec_ratio_median": 1.780669105518292,
+          "enc_ratio_median": 17.823403574054645,
+          "ref_bytes": 134833
+        },
+        "generated.jsonl": {
+          "artifact_dec_ratio": 1.6273910616099805,
+          "artifact_enc_ratio": 23.760879038374593,
+          "cand_bytes": 221596,
+          "dec_ratio_median": 1.6273910616099805,
+          "enc_ratio_median": 23.760879038374593,
+          "ref_bytes": 263586
+        },
+        "generated.log": {
+          "artifact_dec_ratio": 1.6712332299145254,
+          "artifact_enc_ratio": 18.110702840170802,
+          "cand_bytes": 175723,
+          "dec_ratio_median": 1.6712332299145254,
+          "enc_ratio_median": 18.110702840170802,
+          "ref_bytes": 189610
+        },
+        "generated.sqlite": {
+          "artifact_dec_ratio": 1.9668520671389917,
+          "artifact_enc_ratio": 25.407110805871554,
+          "cand_bytes": 363364,
+          "dec_ratio_median": 1.9668520671389917,
+          "enc_ratio_median": 25.407110805871554,
+          "ref_bytes": 398026
+        }
+      }
+    }
+  },
+  "thresholds_admissible_only": {
+    "amdahl_caps_post_eliminated": {
+      "dickens": 3.6872272366614536,
+      "webster": 2.2106980801292844
+    },
+    "fastlz_best_bytes_ratio_vs_q1": 1.0367565803623742,
+    "note": "Absolute MB/s brackets (651.755 decode, 2.511 encode) rest only on INADMISSIBLE local-regime summaries; escape thresholds restated in paired-ratio form. Scout inputs flagged and excluded from citation-grade thresholds.",
+    "shape_decode_geo_vs_q1_generated_json": 1.4439474870940738,
+    "shape_encode_geo_vs_q1_generated_json": 93.86896614442284,
+    "sparse_geo_encode_scout": 21.01047798637723
+  }
+}
