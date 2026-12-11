@@ -1,0 +1,64 @@
+# SS12 packet S2 acquisition: fresh OPEN structured pair-set (hash-lock only).
+# Downloads commit-pinned public tarballs, selects packet-named subjects,
+# asserts distinct>=2 from bytes, screens independence vs consumed/locked sets.
+# No codec evaluation; no sealed access.
+
+name: ANVIL Gate B SS12 pair-set acquisition
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-ss12-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-ss12-results
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Record provenance and tool identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "acquire_tool_sha256=$(sha256sum tools/gateb_ss12_acquire.py | cut -d' ' -f1)"
+            echo "patched_tool_sha256=$(sha256sum prototypes/swarm-2026-10-02/q1a-corpus-lock/space-bunny/q1a_corpus_lock_patched.py | cut -d' ' -f1)"
+            echo "locked_hashes_sha256=$(sha256sum docs/swarm-2026-10-02/LOCKED-SUBJECT-HASHES.json | cut -d' ' -f1)"
+            python3 --version
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Acquire and screen SS12 pair-set subjects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_ss12_acquire.py \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --locked-hashes docs/swarm-2026-10-02/LOCKED-SUBJECT-HASHES.json \
+            --out "$OUT_DIR/subjects" \
+            --report "$OUT_DIR/acquire-report.json" \
+            --lock-out "$OUT_DIR/SS12-LOCK.json" \
+            2>&1 | tee "$OUT_DIR/acquire.log"
+
+      - name: Upload complete acquisition evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-ss12-acquire-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
