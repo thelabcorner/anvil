@@ -1,0 +1,95 @@
+# SS12-style ELF family acquisition + byte-only SCREEN (one dispatch).
+# Acquires Alpine minirootfs under publisher SHA-256 pin, partitions by
+# predeclared path-hash parity (SCREEN staged / LOCKED hashed-only), then
+# screens SCREEN files byte-only vs dual bars. LOCKED bytes never staged,
+# never codec-run. Zero timing claims.
+
+name: ANVIL Gate B ELF acquire + screen
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anvil-gateb-elf-${{ github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  elf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OUT_DIR: ${{ github.workspace }}/gateb-elf-results
+
+    steps:
+      - name: Checkout exact workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Record provenance and tool identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          {
+            echo "workflow_commit_sha=$GITHUB_SHA"
+            echo "acquire_tool_sha256=$(sha256sum tools/gateb_elf_acquire.py | cut -d' ' -f1)"
+            echo "screen_tool_sha256=$(sha256sum tools/gateb_elf_screen.py | cut -d' ' -f1)"
+            uname -a
+            python3 --version
+            g++ --version | head -1 || true
+          } | tee "$OUT_DIR/provenance.txt"
+
+      - name: Acquire ELF family and partition (SCREEN staged, LOCKED hashed-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gateb_elf_acquire.py \
+            --out "$OUT_DIR/subjects_screen" \
+            --report "$OUT_DIR/custody-report.json" \
+            2>&1 | tee "$OUT_DIR/acquire.log"
+
+      - name: Install reference tools if missing
+        shell: bash
+        run: |
+          set +e
+          for t in brotli xz zstd; do command -v $t >/dev/null || echo "MISSING_TOOL $t" >> "$OUT_DIR/provenance.txt"; done
+          command -v brotli >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq brotli xz-utils zstd
+          brotli --version >> "$OUT_DIR/provenance.txt" 2>&1 || true
+          xz --version >> "$OUT_DIR/provenance.txt" 2>&1 || true
+          zstd --version >> "$OUT_DIR/provenance.txt" 2>&1 || true
+
+      - name: Build ANVIL from pinned source
+        shell: bash
+        run: |
+          set +e
+          g++ -O2 -std=c++20 -DANVIL_HAVE_LIBSAIS -DANVIL_HAVE_PIVCO \
+            -Ithird_party/libsais/include -Ithird_party/libsais/src -Isrc \
+            src/anvil.cpp third_party/libsais/src/libsais.c src/pivco/src/*.c \
+            -o "$OUT_DIR/anvil" -lpthread 2> "$OUT_DIR/build.log"
+          if [ -x "$OUT_DIR/anvil" ]; then echo "ANVIL_BUILD=PASS" >> "$OUT_DIR/provenance.txt"; sha256sum "$OUT_DIR/anvil" >> "$OUT_DIR/provenance.txt"; else echo "ANVIL_BUILD=FAIL" >> "$OUT_DIR/provenance.txt"; cat "$OUT_DIR/build.log"; fi
+
+      - name: Byte-only screen on SCREEN partition
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANVIL_ARG=""
+          if [ -x "$OUT_DIR/anvil" ]; then ANVIL_ARG="--anvil $OUT_DIR/anvil"; fi
+          python3 tools/gateb_elf_screen.py \
+            --subjects "$OUT_DIR/subjects_screen" \
+            $ANVIL_ARG \
+            --report "$OUT_DIR/screen-report.json" \
+            2>&1 | tee "$OUT_DIR/screen.log"
+
+      - name: Upload complete ELF evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anvil-gateb-elf-${{ github.sha }}-run${{ github.run_attempt }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 90
